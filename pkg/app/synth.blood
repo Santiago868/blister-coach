@@ -1,0 +1,123 @@
+namespace fretcoach.app
+
+/// Pending delayed pluck so a chord strum rolls naturally across 6 strings (24 ms per string).
+@derive(Copy)
+priv struct PendingPluck {
+    active: bool
+    delay_samples: u64
+    string_idx: u64
+    freq_hz: f32
+}
+
+/// 6-string physical Karplus-Strong acoustic guitar synthesizer backed by Blood's `audio.PluckVoice`.
+pub struct GuitarSynth {
+    pub voices: Vec<audio.PluckVoice>
+    priv queue: Vec<PendingPluck>
+    pub render_buf: Vec<f32>
+    pub seed: u64
+    pub brightness: f32
+    pub damping: f32
+}
+
+pub fn GuitarSynth.new() -> GuitarSynth {
+    let voices: Vec<audio.PluckVoice> = Vec.with_capacity(6)
+    let queue: Vec<PendingPluck> = Vec.with_capacity(6)
+    for _ in 0..6u64 {
+        voices.push(audio.PluckVoice.new())
+        queue.push(PendingPluck { active: false, delay_samples: 0, string_idx: 0, freq_hz: 0.0 })
+    }
+    GuitarSynth {
+        voices
+        queue
+        render_buf: Vec.filled(2048, 0.0)
+        seed: 42
+        brightness: 0.78
+        damping: 0.14
+    }
+}
+
+/// Plucks a single open string (0 = low E .. 5 = high e) immediately, capo-aware.
+pub fn GuitarSynth.pluck_open(mut g: GuitarSynth, string_idx: u64, capo: u8) {
+    if string_idx >= 6 { return }
+    let hz = fretcoach.music.capo_string_hz(string_idx, capo).to_f32()
+    g.seed += 17
+    let pan: f32 = (string_idx.to_f32() - 2.5) * 0.12
+    g.voices[string_idx].trigger(hz, 0.75, pan, g.damping, 0.28, g.brightness, 0.20, g.seed)
+}
+
+/// Strums a complete chord grip with natural 24 ms per-string acoustic roll.
+pub fn GuitarSynth.strum_grip(mut g: GuitarSynth, grip: fretcoach.music.ChordGrip, capo: u8) {
+    let strum_step: u64 = 0
+    for s in 0..6u64 {
+        let pos = grip.strings[s]
+        if pos.fret >= 0 {
+            let total_semi: u8 = capo + pos.fret.to_u8()
+            let hz = fretcoach.music.capo_string_hz(s, total_semi).to_f32()
+            g.queue[s] = PendingPluck {
+                active: true
+                delay_samples: strum_step * 1152
+                string_idx: s
+                freq_hz: hz
+            }
+            strum_step += 1
+        } else {
+            g.queue[s].active = false
+            g.voices[s].reset()
+        }
+    }
+}
+
+/// Renders `stereo_frames` stereo frames (2 floats per frame) and feeds `GuitarOutput`.
+pub fn GuitarSynth.pump_output(mut g: GuitarSynth) needs { fretcoach.mac_av.GuitarOutput } {
+    // Keep roughly ~40 ms (3840 stereo floats @ 48 kHz) buffered in CoreAudio.
+    let buffered = fretcoach.mac_av.GuitarOutput.buffered()
+    if buffered >= 3840 { return }
+
+    let frames: u64 = 1024
+    for i in 0..frames {
+        // Fire any scheduled strum strings when their stagger delay hits 0.
+        for s in 0..6u64 {
+            if g.queue[s].active {
+                if g.queue[s].delay_samples == 0 {
+                    g.seed += 31
+                    let pan: f32 = (s.to_f32() - 2.5) * 0.10
+                    g.voices[s].trigger(g.queue[s].freq_hz, 0.42, pan, g.damping, 0.26, g.brightness, 0.25, g.seed)
+                    g.queue[s].active = false
+                } else {
+                    g.queue[s].delay_samples -= 1
+                }
+            }
+        }
+
+        let sum_l: f32 = 0.0
+        let sum_r: f32 = 0.0
+        for s in 0..6u64 {
+            let (vl, vr) = g.voices[s].step()
+            sum_l += vl
+            sum_r += vr
+        }
+
+        // Gentle soft clip so 6 ringing steel strings never harshly distort.
+        let out_l = if sum_l > 0.95 { 0.95 } else if sum_l < -0.95 { -0.95 } else { sum_l }
+        let out_r = if sum_r > 0.95 { 0.95 } else if sum_r < -0.95 { -0.95 } else { sum_r }
+        g.render_buf[i * 2] = out_l
+        g.render_buf[i * 2 + 1] = out_r
+    }
+
+    let _ = fretcoach.mac_av.GuitarOutput.write(g.render_buf.view_of()[0..2048])
+}
+
+test "GuitarSynth renders non-silent Karplus-Strong audio on chord strum" {
+    provide { fretcoach.mac_av.GuitarOutput.Null } {
+        let synth = GuitarSynth.new()
+        let grips = fretcoach.music.month1_grips()
+        synth.strum_grip(grips[6], 0)
+        synth.pump_output()
+        let peak: f32 = 0.0
+        for i in 0..2048u64 {
+            let a = synth.render_buf[i].abs()
+            if a > peak { peak = a }
+        }
+        assert peak > 0.05
+    }
+}

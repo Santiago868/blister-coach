@@ -1,0 +1,5 @@
+Package {
+    name: "fretcoach_music"
+    caps: []
+    test_caps: []
+}

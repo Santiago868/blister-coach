@@ -1,0 +1,395 @@
+namespace fretcoach.coach
+
+// ---------------------------------------------------------------------------
+// Optional local LM Studio coach (LM Studio REST `/api/v1/chat` on localhost:1234)
+// + deterministic offline fallbacks so the app never crashes when LM Studio is closed.
+// ---------------------------------------------------------------------------
+
+pub const LM_STUDIO_CHAT_URL: str = "http://127.0.0.1:1234/api/v1/chat"
+pub const LM_STUDIO_MODEL: str = "qwen3.5-4b"
+pub const HAND_CROP_JPEG_QUALITY: u32 = 85
+pub const FORM_MAX_TOKENS: u64 = 140
+pub const THEORY_MAX_TOKENS: u64 = 220
+pub const RECAP_MAX_TOKENS: u64 = 240
+
+/// Blind form-check system prompt: posture observation only, never a chord guess.
+pub const FORM_SYSTEM_PROMPT: str = "You are a careful guitar posture observer. You report only visible evidence in the photo and never invent details."
+
+/// Blind form-check user prompt. It NEVER names an expected chord (so the VLM cannot
+/// anchor on and hallucinate the chord the learner was supposed to play).
+pub const BLIND_FORM_PROMPT: str = "Look at this cropped webcam photo of a guitarist's fretting hand. Describe only what you can actually see: are the fingers curled or flat, where do the fingertips sit relative to the frets, how is the thumb positioned behind the neck, and what is the wrist angle? Do not guess or name what chord is being played. Reply in exactly two lines:\nOBSERVATIONS: one or two concrete sentences about hand posture.\nTIP: one short, gentle physical adjustment to try.\nIf the hand or neck is not clearly visible, say so in OBSERVATIONS and set TIP to \"steady the camera and try again\"."
+
+pub const THEORY_SYSTEM_PROMPT: str = "You are a concise, encouraging guitar theory coach inside a local practice app. Answer in plain English in 2 to 4 short sentences. Reason carefully about notes, intervals, capo transposition, and rhythm; never invent music theory."
+
+pub const RECAP_SYSTEM_PROMPT: str = "You are a warm, concise guitar practice coach. Summarize the learner's day in plain English and give exactly one win and one specific fix for tomorrow."
+
+pub const DEFAULT_FORM_OBSERVATIONS: str = "No specific hand-posture observation was returned."
+pub const DEFAULT_FORM_TIP: str = "Curl your fingertips onto their tips just behind the fret, keep your thumb relaxed behind the neck, and let your wrist stay loose."
+
+@derive(Eq, Show)
+pub struct CoachReply {
+    pub summary: str
+    pub one_win: str
+    pub one_fix: str
+    /// `true` only when the text came back from the local vision/language model.
+    pub from_ai: bool
+}
+
+@derive(Eq, Show)
+pub struct FormCheckReply {
+    pub observations: str
+    pub tip: str
+    /// `false` for deterministic offline fallbacks or an inconclusive photo.
+    pub confident: bool
+}
+
+/// Local coaching seam: LM Studio in production, deterministic offline layer in tests/fallback.
+pub service LocalCoach {
+    /// Triggered "Check My Form": RGBA hand crop → blind-observation posture feedback.
+    fn check_form_rgba(rgba: [u8], w: u64, h: u64) -> FormCheckReply;
+    /// Plain-English theory Q&A with app-computed context JSON.
+    fn ask_theory(question: str, context_json: str) -> str;
+    /// End-of-day recap: one win, one fix for tomorrow.
+    fn daily_recap(day: u8, telemetry_json: str) -> CoachReply;
+}
+
+// ---------------------------------------------------------------------------
+// Hand-crop JPEG encoding + base64 + LM Studio payload
+// ---------------------------------------------------------------------------
+
+/// Encodes a tightly packed RGBA8 hand crop (length `w * h * 4`) to a baseline 4:2:0 JPEG
+/// via Blood's `pkg/image`. The RGBA buffer is wrapped as an in-memory PPM P6 raster so the
+/// pure-Blood decoder can hand `pkg/image` the RGBA `Image` that `image.jpeg_encode_420` expects.
+pub fn encode_hand_crop_jpeg(rgba: [u8], w: u64, h: u64) -> Vec<u8> fails { image.Error } {
+    if w == 0u64 || h == 0u64 { fail image.Error.Unsupported }
+    if w > 0xffff_ffffu64 || h > 0xffff_ffffu64 { fail image.Error.Unsupported }
+    let n: u64 = image.pixel_bytes(w.to_u32(), h.to_u32(), image.MAX_RASTER_PIXELS)?
+    if rgba.len() != n { fail image.Error.Malformed }
+
+    let pixels: u64 = n / 4u64
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(32u64 + pixels * 3u64)
+    b.push_str("P6\n")
+    b.push_u64(w)
+    b.push_byte(' ')
+    b.push_u64(h)
+    b.push_str("\n255\n")
+    for i in 0u64..pixels {
+        let p: u64 = i * 4u64
+        b.push_byte(rgba[p])
+        b.push_byte(rgba[p + 1u64])
+        b.push_byte(rgba[p + 2u64])
+    }
+    let ppm: Vec<u8> = b.into_vec()
+    let decoded: image.Image = image.decode(ppm, image.Caps.default())?
+    image.jpeg_encode_420(decoded, HAND_CROP_JPEG_QUALITY)?
+}
+
+const BASE64_ALPHABET: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+/// RFC 4648 standard base64 (`+`, `/`, `=` padding), used for the `data:image/jpeg;base64,...` URL.
+pub fn base64_encode(bytes: [u8]) -> str {
+    let n: u64 = bytes.len()
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(((n + 2u64) / 3u64) * 4u64)
+    let i: u64 = 0u64
+    while i + 3u64 <= n {
+        let chunk: u32 = (bytes[i].to_u32() << 16) | (bytes[i + 1u64].to_u32() << 8) | bytes[i + 2u64].to_u32()
+        b.push_byte(BASE64_ALPHABET.byte(((chunk >> 18) & 63u32).to_u64()))
+        b.push_byte(BASE64_ALPHABET.byte(((chunk >> 12) & 63u32).to_u64()))
+        b.push_byte(BASE64_ALPHABET.byte(((chunk >> 6) & 63u32).to_u64()))
+        b.push_byte(BASE64_ALPHABET.byte((chunk & 63u32).to_u64()))
+        i += 3u64
+    }
+    let rem: u64 = n - i
+    if rem == 1u64 {
+        let chunk: u32 = bytes[i].to_u32() << 16
+        b.push_byte(BASE64_ALPHABET.byte(((chunk >> 18) & 63u32).to_u64()))
+        b.push_byte(BASE64_ALPHABET.byte(((chunk >> 12) & 63u32).to_u64()))
+        b.push_byte('=')
+        b.push_byte('=')
+    } else if rem == 2u64 {
+        let chunk: u32 = (bytes[i].to_u32() << 16) | (bytes[i + 1u64].to_u32() << 8)
+        b.push_byte(BASE64_ALPHABET.byte(((chunk >> 18) & 63u32).to_u64()))
+        b.push_byte(BASE64_ALPHABET.byte(((chunk >> 12) & 63u32).to_u64()))
+        b.push_byte(BASE64_ALPHABET.byte(((chunk >> 6) & 63u32).to_u64()))
+        b.push_byte('=')
+    }
+    let owned: Vec<u8> = b.into_vec()
+    std.text.from_utf8_lossy(owned)
+}
+
+/// Builds the LM Studio `/api/v1/chat` JSON body for the blind form check:
+/// `reasoning: "off"` (no hidden reasoning tokens), `max_tokens: 140`, `temperature: 0.0`.
+pub fn build_lm_studio_form_payload(b64_jpeg: str, model: str) -> str {
+    let model_json: str = std.json.encode<str>(model)
+    let system_json: str = std.json.encode<str>(FORM_SYSTEM_PROMPT)
+    let user_json: str = std.json.encode<str>(BLIND_FORM_PROMPT)
+    let image_url: str = "data:image/jpeg;base64,${b64_jpeg}"
+    let image_json: str = std.json.encode<str>(image_url)
+    "{\"model\":${model_json},\"messages\":[{\"role\":\"system\",\"content\":${system_json}},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":${user_json}},{\"type\":\"image_url\",\"image_url\":{\"url\":${image_json}}}]}],\"reasoning\":\"off\",\"max_tokens\":140,\"temperature\":0.0}"
+}
+
+/// Generic OpenAI-chat-shaped payload for text-only LM Studio requests.
+pub fn build_chat_payload(model: str, system_prompt: str, user_text: str, max_tokens: u64, temperature: f64) -> str {
+    let model_json: str = std.json.encode<str>(model)
+    let system_json: str = std.json.encode<str>(system_prompt)
+    let user_json: str = std.json.encode<str>(user_text)
+    "{\"model\":${model_json},\"messages\":[{\"role\":\"system\",\"content\":${system_json}},{\"role\":\"user\",\"content\":${user_json}}],\"reasoning\":\"off\",\"max_tokens\":${max_tokens},\"temperature\":${temperature}}"
+}
+
+// ---------------------------------------------------------------------------
+// Pure JSON / reply parsing helpers
+// ---------------------------------------------------------------------------
+
+pub fn contains_fold(haystack: str, needle: str) -> bool {
+    let hit: bool = try {
+        let _ = std.text.find_fold_from(haystack, needle, 0u64)?
+        true
+    } catch {
+        NotFound {} => false
+    }
+    hit
+}
+
+pub fn find_fold_index(haystack: str, needle: str) -> Option<u64> {
+    let found: Option<u64> = try {
+        .Some(std.text.find_fold_from(haystack, needle, 0u64)?)
+    } catch {
+        NotFound {} => .None
+    }
+    found
+}
+
+priv fn json_ws(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+/// Finds `"key"` followed by `:` and a JSON string value, returning the unescaped string.
+/// Works on both OpenAI-compatible (`choices[0].message.content`) and LM Studio REST
+/// (`output[0].content`) response bodies.
+pub fn json_extract_string(body: str, key: str) -> Option<str> {
+    let needle: str = "\"${key}\""
+    let start: u64 = try {
+        std.text.find(body, needle)?
+    } catch {
+        NotFound {} => return .None
+    }
+    let i: u64 = start + needle.len()
+    while i < body.len() && json_ws(body.byte(i)) { i += 1u64 }
+    if i >= body.len() || body.byte(i) != ':' { return .None }
+    i += 1u64
+    while i < body.len() && json_ws(body.byte(i)) { i += 1u64 }
+    if i >= body.len() || body.byte(i) != '"' { return .None }
+    let bytes: Vec<u8> = std.bytes.of_str(body)
+    let value: str = try {
+        std.json.get_str(bytes, mut i)?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    .Some(value)
+}
+
+/// Parses the model's two-line `OBSERVATIONS: ... / TIP: ...` answer. Off-format replies
+/// become the observation with the default tip; "not clearly visible" replies are flagged
+/// `confident: false`.
+pub fn parse_form_check_text(content: str) -> FormCheckReply {
+    let text: str = content.trim()
+    if text.len() == 0u64 {
+        return FormCheckReply { observations: "", tip: "", confident: false }
+    }
+    let obs_at: Option<u64> = find_fold_index(text, "observations:")
+    let tip_at: Option<u64> = find_fold_index(text, "tip:")
+    let observations: str = ""
+    let tip: str = ""
+    if obs_at is .Some(oa) {
+        if tip_at is .Some(ta) {
+            if ta > oa {
+                observations = text[oa + 13u64..ta].trim()
+                tip = text[ta + 4u64..text.len()].trim()
+            } else {
+                observations = text[oa + 13u64..text.len()].trim()
+                tip = text[0u64..oa].trim()
+            }
+        } else {
+            observations = text[oa + 13u64..text.len()].trim()
+        }
+    } else if tip_at is .Some(ta) {
+        observations = text[0u64..ta].trim()
+        tip = text[ta + 4u64..text.len()].trim()
+    } else {
+        observations = text.clone()
+    }
+    if observations.len() == 0u64 { observations = DEFAULT_FORM_OBSERVATIONS }
+    if tip.len() == 0u64 { tip = DEFAULT_FORM_TIP }
+    let uncertain: bool = contains_fold(observations, "not clearly visible") || contains_fold(observations, "not visible") || contains_fold(observations, "cannot see") || contains_fold(observations, "can't see")
+    FormCheckReply { observations, tip, confident: !uncertain }
+}
+
+/// Parses the recap model's JSON object (`summary`, `one_win`, `one_fix`) out of its message
+/// content (which may be wrapped in prose or a Markdown code fence).
+pub fn parse_coach_reply_text(content: str) -> Option<CoachReply> {
+    let summary: Option<str> = json_extract_string(content, "summary")
+    let one_win: Option<str> = json_extract_string(content, "one_win")
+    let one_fix: Option<str> = json_extract_string(content, "one_fix")
+    if summary is .Some(s) {
+        if one_win is .Some(w) {
+            if one_fix is .Some(f) {
+                let s2: str = s.trim()
+                let w2: str = w.trim()
+                let f2: str = f.trim()
+                if s2.len() > 0u64 && w2.len() > 0u64 && f2.len() > 0u64 {
+                    return .Some(CoachReply { summary: s2, one_win: w2, one_fix: f2, from_ai: true })
+                }
+            }
+        }
+    }
+    .None
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic offline fallbacks
+// ---------------------------------------------------------------------------
+
+/// Offline form-check reply: validates the frame and gives safe posture guidance without
+/// pretending a vision model saw the hand.
+pub fn offline_form_reply(rgba_len: u64, w: u64, h: u64) -> FormCheckReply {
+    let frame_ok: bool = w > 0u64 && h > 0u64 && w <= 16_384u64 && h <= 16_384u64 && rgba_len == w * h * 4u64
+    let observations: str = if frame_ok {
+        "Offline form check: received a ${w}x${h} camera frame, but the local LM Studio vision model is not running, so no visual posture read was made."
+    } else {
+        "Offline form check: the camera frame (${rgba_len} bytes for ${w}x${h}) is incomplete, and the local LM Studio vision model is not running."
+    }
+    let tip: str = if frame_ok {
+        "Compare against the chord diagram: fingertips curled onto their tips, thumb resting behind the neck, wrist relaxed and straight."
+    } else {
+        "Wait for the webcam frame to arrive, then tap Check My Form again."
+    }
+    FormCheckReply { observations, tip, confident: false }
+}
+
+/// Deterministic rule-based theory answer used when LM Studio is closed.
+pub fn offline_theory_answer(question: str, context_json: str) -> str {
+    if contains_fold(question, "capo") {
+        return "A capo raises every open string by one semitone per fret, so your chord shapes stay the same while the sounding key climbs. Pick a shape family you already know, then move the capo until the sounding key matches the song. In this app the Capo Arranger checks that math for you."
+    }
+    if contains_fold(question, "nashville") || contains_fold(question, "number") {
+        return "Nashville numbers name chords by their scale degree in the key instead of by letter. In the key of G, 1 is G, 4 is C, 5 is D, and 6m is Em. Numbers let you move a progression to a new key without relearning the pattern."
+    }
+    if contains_fold(question, "one-minute") || contains_fold(question, "one minute") || contains_fold(question, "omc") {
+        return "One-Minute Changes counts clean switches between two chords in 60 seconds. 30 clean switches per minute passes, and 60 per minute is the stretch goal. Keep the strum steady and move both hands together; accuracy comes before speed."
+    }
+    if contains_fold(question, "major") && contains_fold(question, "minor") {
+        return "A major chord has a major third, four semitones above its root; a minor chord lowers that third by one semitone to three semitones. That single note is the main difference between E and Em, or A and Am, so listen for the mood change."
+    }
+    if contains_fold(question, "tune") || contains_fold(question, "tuning") {
+        return "Standard tuning from the thickest string to the thinnest is E, A, D, G, B, E. Tune each open string slowly against a reference, and remember a capo raises any string by one semitone per fret."
+    }
+    if contains_fold(question, "tempo") || contains_fold(question, "bpm") || contains_fold(question, "wait mode") {
+        return "Wait Mode holds on the current chord until you play it cleanly; three clean chords in a row unlock Tempo Mode at a slow speed. In Tempo Mode, two loops at eighty percent clean raise the tempo five percent, and two loops under fifty percent lower it ten percent."
+    }
+    if contains_fold(question, "strum") {
+        return "Keep your strumming arm moving like a pendulum and let the pick graze the strings on the way past. Start with slow, even downstrokes and count out loud so the chord changes land on the beat."
+    }
+    "Offline coach: LM Studio is not running, so the deterministic theory engine is answering. Ask about the capo, Nashville numbers, major versus minor, tuning, tempo, or strumming for a built-in explanation, or start LM Studio for a free-form answer. Context received: ${context_json.len()} bytes."
+}
+
+/// Deterministic end-of-day recap used when LM Studio is closed.
+pub fn offline_daily_recap(day: u8, telemetry_json: str) -> CoachReply {
+    CoachReply {
+        summary: "Day ${day} is in the books and ${telemetry_json.len()} bytes of practice telemetry were saved locally. Start LM Studio for a written recap; your spaced-review queue is already up to date."
+        one_win: "You finished Day ${day}'s session and logged real reps instead of guessing."
+        one_fix: "Tomorrow, open with the two hardest bars in Wait Mode for three clean reps, then run them in Tempo Mode starting at fifty percent."
+        from_ai: false
+    }
+}
+
+/// Deterministic offline layer: zero network, zero hardware, fully reproducible.
+pub layer LocalCoach.Offline: LocalCoach {
+    fn check_form_rgba(rgba: [u8], w: u64, h: u64) -> FormCheckReply {
+        offline_form_reply(rgba.len(), w, h)
+    }
+
+    fn ask_theory(question: str, context_json: str) -> str {
+        offline_theory_answer(question, context_json)
+    }
+
+    fn daily_recap(day: u8, telemetry_json: str) -> CoachReply {
+        offline_daily_recap(day, telemetry_json)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LM Studio layer
+// ---------------------------------------------------------------------------
+
+/// POSTs `payload` to `LM_STUDIO_CHAT_URL` and returns the assistant message content.
+/// Any transport error, timeout, non-2xx status, or non-JSON body returns `None` so callers
+/// fall back to deterministic text without crashing.
+priv fn post_chat(payload: str) -> Option<str> needs { http.Call } {
+    let timeout: http.ClientTimeout = http.ClientTimeout { connect_ms: 300, headers_ms: 4_000, total_ms: 8_000, idle_ms: 2_000 }
+    let req: http.ClientRequest = http.ClientRequest.post(LM_STUDIO_CHAT_URL)
+        .with_json_body(payload)
+        .with_timeout(timeout)
+    let resp: http.ClientResponse = try {
+        http.Call.execute(req)?
+    } catch {
+        http.ClientError.Request { .. } => return .None
+        http.ClientError.Response { .. } => return .None
+    }
+    if !resp.is_ok() { return .None }
+    let body: str = try {
+        resp.text()?
+    } catch {
+        http.ClientError.Request { .. } => return .None
+        http.ClientError.Response { .. } => return .None
+    }
+    let content: Option<str> = json_extract_string(body, "content")
+    match content {
+        .None => .None,
+        .Some(c) => {
+            let trimmed: str = c.trim()
+            if trimmed.len() == 0u64 { .None } else { .Some(trimmed) }
+        }
+    }
+}
+
+/// LM Studio-backed layer. Falls back to the deterministic offline behavior on any
+/// connection error, timeout, or malformed response.
+pub layer LocalCoach.LmStudio: LocalCoach needs { http.Call } {
+    fn check_form_rgba(rgba: [u8], w: u64, h: u64) -> FormCheckReply {
+        let jpeg: Vec<u8> = try {
+            encode_hand_crop_jpeg(rgba, w, h)?
+        } catch {
+            image.Error.Malformed => return offline_form_reply(rgba.len(), w, h)
+            image.Error.Unsupported => return offline_form_reply(rgba.len(), w, h)
+            image.Error.PixelLimit { .. } => return offline_form_reply(rgba.len(), w, h)
+        }
+        let b64: str = base64_encode(jpeg)
+        let payload: str = build_lm_studio_form_payload(b64, LM_STUDIO_MODEL)
+        let content: Option<str> = post_chat(payload)
+        if content is .Some(c) {
+            return parse_form_check_text(c)
+        }
+        offline_form_reply(rgba.len(), w, h)
+    }
+
+    fn ask_theory(question: str, context_json: str) -> str {
+        let user_text: str = "Learner question: ${question}\nPractice context JSON (already computed by the app; trust its chord and capo math): ${context_json}\nAnswer in 2 to 4 plain-English sentences."
+        let payload: str = build_chat_payload(LM_STUDIO_MODEL, THEORY_SYSTEM_PROMPT, user_text, THEORY_MAX_TOKENS, 0.2)
+        let content: Option<str> = post_chat(payload)
+        if content is .Some(c) {
+            return c
+        }
+        offline_theory_answer(question, context_json)
+    }
+
+    fn daily_recap(day: u8, telemetry_json: str) -> CoachReply {
+        let user_text: str = "Write today's short recap for Day ${day} of a beginner guitar course.\nTelemetry JSON: ${telemetry_json}\nReply with only a JSON object with keys \"summary\", \"one_win\", and \"one_fix\", each a short plain-English sentence."
+        let payload: str = build_chat_payload(LM_STUDIO_MODEL, RECAP_SYSTEM_PROMPT, user_text, RECAP_MAX_TOKENS, 0.2)
+        let content: Option<str> = post_chat(payload)
+        if content is .Some(c) {
+            let parsed: Option<CoachReply> = parse_coach_reply_text(c)
+            if parsed is .Some(reply) { return reply }
+        }
+        offline_daily_recap(day, telemetry_json)
+    }
+}

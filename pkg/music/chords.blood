@@ -1,0 +1,253 @@
+namespace fretcoach.music
+
+/// Musical pitch class in chromatic semitones (`0 = C` through `11 = B`).
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum PitchClass {
+    C
+    Cs
+    D
+    Eb
+    E
+    F
+    Fs
+    G
+    Ab
+    A
+    Bb
+    B
+}
+
+/// Chord triad quality supported in Month 1.
+@derive(Copy, Eq, Hash, Show)
+pub enum Quality {
+    Major
+    Minor
+}
+
+/// A parsed chord with root pitch class and triad quality.
+@derive(Copy, Eq, Hash, Show)
+pub struct Chord {
+    pub root: PitchClass
+    pub quality: Quality
+}
+
+/// One fret/finger position for a single guitar string (`-1` muted, `0` open, `1..20` fret).
+@derive(Copy, Eq, Show)
+pub struct StringPos {
+    pub fret: i8
+    pub finger: u8
+}
+
+/// Complete open-chord grip for standard tuning (strings 6 -> 1: low E to high e).
+@derive(Eq, Show)
+pub struct ChordGrip {
+    pub chord: Chord
+    pub strings: [StringPos; 6]
+    pub start_string: u8
+    pub week_introduced: u8
+    pub anchor_hint: str
+}
+
+pub fn PitchClass.to_semitone(p: PitchClass) -> u8 {
+    match p {
+        .C => 0
+        .Cs => 1
+        .D => 2
+        .Eb => 3
+        .E => 4
+        .F => 5
+        .Fs => 6
+        .G => 7
+        .Ab => 8
+        .A => 9
+        .Bb => 10
+        .B => 11
+    }
+}
+
+pub fn PitchClass.from_semitone(s: u8) -> PitchClass {
+    match s % 12 {
+        0 => .C
+        1 => .Cs
+        2 => .D
+        3 => .Eb
+        4 => .E
+        5 => .F
+        6 => .Fs
+        7 => .G
+        8 => .Ab
+        9 => .A
+        10 => .Bb
+        _ => .B
+    }
+}
+
+pub fn PitchClass.transpose(p: PitchClass, semitones: u8) -> PitchClass {
+    PitchClass.from_semitone((p.to_semitone() + semitones) % 12)
+}
+
+pub fn PitchClass.name(p: PitchClass) -> str {
+    match p {
+        .C => "C"
+        .Cs => "C#"
+        .D => "D"
+        .Eb => "Eb"
+        .E => "E"
+        .F => "F"
+        .Fs => "F#"
+        .G => "G"
+        .Ab => "Ab"
+        .A => "A"
+        .Bb => "Bb"
+        .B => "B"
+    }
+}
+
+pub fn Chord.new(root: PitchClass, quality: Quality) -> Chord {
+    Chord { root, quality }
+}
+
+pub fn Chord.transpose(c: Chord, semitones: u8) -> Chord {
+    Chord { root: c.root.transpose(semitones), quality: c.quality }
+}
+
+pub fn Chord.label(c: Chord) -> str {
+    let base = c.root.name()
+    match c.quality {
+        .Major => base
+        .Minor => "${base}m"
+    }
+}
+
+/// Parses a plain chord symbol such as `"G"`, `"Em"`, `"F#m"`, `"Bb"`, `"Db"`, `"Cadd9"`, `"G7/B"`.
+/// Simplifies extensions (`7`, `maj7`, `sus4`, `add9`) and slash bass notes down to Month-1 triads.
+pub fn parse_chord(raw: str) -> Option<Chord> {
+    let s = raw.trim()
+    if s.is_empty() { return .None }
+
+    let first = s.byte(0)
+    let base_semi: u8 = match first {
+        'C' => 0
+        'D' => 2
+        'E' => 4
+        'F' => 5
+        'G' => 7
+        'A' => 9
+        'B' => 11
+        _ => return .None
+    }
+
+    let idx: u64 = 1
+    let semi: u8 = base_semi
+    if idx < s.len() {
+        let acc = s.byte(idx)
+        if acc == '#' {
+            semi = (base_semi + 1) % 12
+            idx += 1
+        } else if acc == 'b' {
+            semi = (base_semi + 11) % 12
+            idx += 1
+        }
+    }
+
+    // Check quality on the remainder before any slash bass note.
+    let quality = Quality.Major
+    if idx < s.len() {
+        let q0 = s.byte(idx)
+        if q0 == 'm' {
+            // Distinguish "maj7" (major) from "m", "min", "m7" (minor).
+            let is_maj = idx + 2 < s.len() && s.byte(idx + 1) == 'a' && s.byte(idx + 2) == 'j'
+            if !is_maj {
+                quality = .Minor
+            }
+        } else if q0 == '-' {
+            quality = .Minor
+        }
+    }
+
+    .Some(Chord { root: PitchClass.from_semitone(semi), quality })
+}
+
+/// Returns true if `c` is one of the 8 Month-1 open chords (`A, D, E, Em, Am, C, G, Dm`).
+pub fn is_month1_shape(c: Chord) -> bool {
+    match c.quality {
+        .Major => c.root is .A | .D | .E | .C | .G
+        .Minor => c.root is .E | .A | .D
+    }
+}
+
+priv fn sp(fret: i8, finger: u8) -> StringPos {
+    StringPos { fret, finger }
+}
+
+/// Returns the 8 canonical Month-1 open chord grips in JustinGuitar-inspired learning order.
+pub fn month1_grips() -> Vec<ChordGrip> {
+    [
+        ChordGrip {
+            chord: Chord.new(.A, .Major)
+            strings: [sp(-1, 0), sp(0, 0), sp(2, 2), sp(2, 1), sp(2, 3), sp(0, 0)]
+            start_string: 5
+            week_introduced: 1
+            anchor_hint: "Index stays glued on string 3 fret 2 when moving to D."
+        },
+        ChordGrip {
+            chord: Chord.new(.D, .Major)
+            strings: [sp(-1, 0), sp(-1, 0), sp(0, 0), sp(2, 1), sp(3, 3), sp(2, 2)]
+            start_string: 4
+            week_introduced: 1
+            anchor_hint: "Index anchors from A; ring finger stays glued moving to Dm."
+        },
+        ChordGrip {
+            chord: Chord.new(.E, .Major)
+            strings: [sp(0, 0), sp(2, 2), sp(2, 3), sp(1, 1), sp(0, 0), sp(0, 0)]
+            start_string: 6
+            week_introduced: 1
+            anchor_hint: "Lift only your index finger to turn E into Em."
+        },
+        ChordGrip {
+            chord: Chord.new(.E, .Minor)
+            strings: [sp(0, 0), sp(2, 2), sp(2, 3), sp(0, 0), sp(0, 0), sp(0, 0)]
+            start_string: 6
+            week_introduced: 1
+            anchor_hint: "Two-finger grip; drop index on string 3 fret 1 for E major."
+        },
+        ChordGrip {
+            chord: Chord.new(.A, .Minor)
+            strings: [sp(-1, 0), sp(0, 0), sp(2, 2), sp(2, 3), sp(1, 1), sp(0, 0)]
+            start_string: 5
+            week_introduced: 2
+            anchor_hint: "Keep index and middle glued and move only ring finger to play C."
+        },
+        ChordGrip {
+            chord: Chord.new(.C, .Major)
+            strings: [sp(-1, 0), sp(3, 3), sp(2, 2), sp(0, 0), sp(1, 1), sp(0, 0)]
+            start_string: 5
+            week_introduced: 2
+            anchor_hint: "Arch index finger so the high e string rings clearly."
+        },
+        ChordGrip {
+            chord: Chord.new(.G, .Major)
+            strings: [sp(3, 2), sp(2, 1), sp(0, 0), sp(0, 0), sp(0, 0), sp(3, 3)]
+            start_string: 6
+            week_introduced: 2
+            anchor_hint: "3-finger G; practice slow air-changes between G and C."
+        },
+        ChordGrip {
+            chord: Chord.new(.D, .Minor)
+            strings: [sp(-1, 0), sp(-1, 0), sp(0, 0), sp(2, 2), sp(3, 3), sp(1, 1)]
+            start_string: 4
+            week_introduced: 3
+            anchor_hint: "Ring finger stays glued on string 2 fret 3 from D major."
+        },
+    ]
+}
+
+/// Standard tuning open string frequencies in Hz, from string 6 (low E) to string 1 (high e).
+pub const STANDARD_TUNING_HZ: [f64; 6] = [82.4069, 110.0, 146.8324, 195.9977, 246.9417, 329.6276]
+
+/// Returns the target open-string frequency adjusted for a capo on `capo_fret` (`0..=11`).
+pub fn capo_string_hz(string_index_0_to_5: u64, capo_fret: u8) -> f64 {
+    let base = STANDARD_TUNING_HZ[string_index_0_to_5]
+    if capo_fret == 0 { return base }
+    base * std.f64.pow(2.0, capo_fret.to_f64() / 12.0)
+}

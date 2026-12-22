@@ -1,0 +1,14 @@
+Package {
+    name: "fretcoach_app"
+    entry: "fretcoach.app.main"
+    deps: [
+        Dep { name: "fretcoach_music" }
+        Dep { name: "fretcoach_dsp", caps: [.Fs] }
+        Dep { name: "fretcoach_coach", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "fretcoach_mac_av", allow_ffi: true }
+        Dep { name: "audio", source: .Blood, caps: [.Fs] }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

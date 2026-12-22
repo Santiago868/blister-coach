@@ -1,0 +1,291 @@
+namespace fretcoach.music
+
+/// One lyric line with its chord changes in order.
+/// `chord_positions[i]` is the byte offset in `lyrics` where `chords[i]` lands
+/// (for chords-over-lyrics input it is the chord token's column on the chord line).
+@derive(Eq, Show)
+pub struct SongLine {
+    pub lyrics: str
+    pub chords: Vec<Chord>
+    pub chord_positions: Vec<u64>
+}
+
+/// A named block of lines in a song chart (`verse`, `chorus`, `comment`, or `none`).
+@derive(Eq, Show)
+pub struct SongSection {
+    pub kind: str
+    pub label: str
+    pub lines: Vec<SongLine>
+}
+
+/// Parsed ChordPro 6 song chart, normalized to Month-1 triads.
+@derive(Eq, Show)
+pub struct SongChart {
+    pub title: str
+    pub artist: str
+    pub key: str
+    pub capo: u8
+    pub tempo_bpm: u64
+    pub time_sig: str
+    pub sections: Vec<SongSection>
+    pub unique_chords: Vec<Chord>
+}
+
+priv fn looks_like_directive(line: str) -> bool {
+    let t = line.trim()
+    t.len() >= 2 && t.starts_with("{") && t.ends_with("}")
+}
+
+priv fn find_close_bracket(s: str, from: u64) -> Option<u64> {
+    let j = from
+    while j < s.len() {
+        if s.byte(j) == ']' { return .Some(j) }
+        j += 1
+    }
+    .None
+}
+
+priv fn line_has_bracket_chord(line: str) -> bool {
+    let i: u64 = 0
+    let found: bool = false
+    while i < line.len() {
+        if line.byte(i) == '[' {
+            if find_close_bracket(line, i + 1) is .Some(j) {
+                if parse_chord(line[i + 1..j]).is_some() {
+                    found = true
+                    break
+                } else {
+                    i += 1
+                }
+            } else {
+                i += 1
+            }
+        } else {
+            i += 1
+        }
+    }
+    found
+}
+
+priv fn has_bracket_chords(input: str) -> bool {
+    for line in input.lines() {
+        if !looks_like_directive(line) && line_has_bracket_chord(line) {
+            return true
+        }
+    }
+    false
+}
+
+/// Strips `[Chord]` brackets into `chords`/`chord_positions` while preserving lyric text.
+/// Bracketed text that is not a parseable chord stays in the lyrics.
+priv fn parse_bracket_line(raw_line: str) -> SongLine {
+    let line = raw_line.trim_end()
+    let lyrics: str = ""
+    let chords: Vec<Chord> = []
+    let positions: Vec<u64> = []
+    let i: u64 = 0
+    let chunk_start: u64 = 0
+    while i < line.len() {
+        if line.byte(i) == '[' {
+            if find_close_bracket(line, i + 1) is .Some(j) {
+                if parse_chord(line[i + 1..j]) is .Some(c) {
+                    if i > chunk_start {
+                        lyrics.push(line[chunk_start..i])
+                    }
+                    chords.push(c)
+                    positions.push(lyrics.len())
+                    i = j + 1
+                    chunk_start = i
+                } else {
+                    i += 1
+                }
+            } else {
+                i += 1
+            }
+        } else {
+            i += 1
+        }
+    }
+    if line.len() > chunk_start {
+        lyrics.push(line[chunk_start..line.len()])
+    }
+    SongLine { lyrics, chords, chord_positions: positions }
+}
+
+/// Returns the parsed chords when every whitespace-separated token is a chord symbol.
+priv fn parse_chord_line(raw_line: str) -> Option<Vec<Chord>> {
+    let words = std.text.split_whitespace(raw_line)
+    if words.is_empty() { return .None }
+    let out: Vec<Chord> = Vec.with_capacity(words.len())
+    for w in words {
+        if parse_chord(w) is .Some(c) {
+            out.push(c)
+        } else {
+            return .None
+        }
+    }
+    .Some(out)
+}
+
+/// Starting byte column of each whitespace-separated token in `raw_line`.
+priv fn token_columns(raw_line: str) -> Vec<u64> {
+    let cols: Vec<u64> = []
+    let i: u64 = 0
+    while i < raw_line.len() {
+        let b = raw_line.byte(i)
+        if b == ' ' || b == '\t' || b == '\r' {
+            i += 1
+        } else {
+            cols.push(i)
+            while i < raw_line.len() {
+                let c = raw_line.byte(i)
+                if c == ' ' || c == '\t' || c == '\r' { break }
+                i += 1
+            }
+        }
+    }
+    cols
+}
+
+/// Parses ChordPro 6 text (`{title: ...}`, sections, inline `[G]` chords, comments)
+/// or plain chords-over-lyrics text when no bracketed chords are present.
+pub fn parse_chordpro(input: str) -> SongChart {
+    let title: str = ""
+    let artist: str = ""
+    let key: str = ""
+    let capo: u8 = 0
+    let tempo_bpm: u64 = 0
+    let time_sig: str = ""
+    let sections: Vec<SongSection> = []
+    let unique: Vec<Chord> = []
+    let current = SongSection { kind: "none", label: "", lines: [] }
+    let bracketed = has_bracket_chords(input)
+
+    let pending: Vec<Chord> = []
+    let pending_pos: Vec<u64> = []
+    let has_pending: bool = false
+
+    for raw_line in input.lines() {
+        let trimmed = raw_line.trim()
+        if looks_like_directive(trimmed) {
+            if has_pending {
+                current.lines.push(SongLine { lyrics: "", chords: pending, chord_positions: pending_pos })
+                pending = Vec.new()
+                pending_pos = Vec.new()
+                has_pending = false
+            }
+            let inner = trimmed[1..trimmed.len() - 1].clone()
+            let parts = std.text.splitn(inner, ":", 2)
+            let name = std.text.lower(std.text.trim(parts[0]))
+            let value = if parts.len() > 1 { std.text.trim(parts[1]) } else { "" }
+            if name == "title" || name == "t" {
+                title = value
+            } else if name == "artist" || name == "a" {
+                artist = value
+            } else if name == "key" {
+                key = value
+            } else if name == "capo" {
+                capo = (std.text.parse_u64(value) ?? 0).to_u8()
+            } else if name == "tempo" {
+                tempo_bpm = std.text.parse_u64(value) ?? 0
+            } else if name == "time" {
+                time_sig = value
+            } else if name == "soc" || name == "start_of_chorus" || name == "sov" || name == "start_of_verse" {
+                let kind = if name == "soc" || name == "start_of_chorus" { "chorus" } else { "verse" }
+                if current.lines.len() > 0 || current.kind != "none" {
+                    sections.push(current)
+                }
+                current = SongSection { kind, label: value, lines: [] }
+            } else if name == "eoc" || name == "end_of_chorus" || name == "eov" || name == "end_of_verse" {
+                if current.lines.len() > 0 || current.kind != "none" {
+                    sections.push(current)
+                }
+                current = SongSection { kind: "none", label: "", lines: [] }
+            } else if name == "comment" || name == "c" || name == "ci" {
+                if current.lines.len() > 0 || current.kind != "none" {
+                    sections.push(current)
+                    current = SongSection { kind: "none", label: "", lines: [] }
+                }
+                sections.push(SongSection { kind: "comment", label: value, lines: [] })
+            }
+        } else if bracketed {
+            let parsed_line = parse_bracket_line(raw_line)
+            for c in parsed_line.chords {
+                if !unique.contains(c) {
+                    unique.push(c)
+                }
+            }
+            current.lines.push(parsed_line)
+        } else if trimmed.is_empty() {
+            if has_pending {
+                current.lines.push(SongLine { lyrics: "", chords: pending, chord_positions: pending_pos })
+                pending = Vec.new()
+                pending_pos = Vec.new()
+                has_pending = false
+            }
+        } else if parse_chord_line(raw_line) is .Some(tokens) {
+            for c in tokens {
+                if !unique.contains(c) {
+                    unique.push(c)
+                }
+            }
+            if has_pending {
+                current.lines.push(SongLine { lyrics: "", chords: pending, chord_positions: pending_pos })
+                pending = Vec.new()
+                pending_pos = Vec.new()
+            }
+            pending = tokens
+            pending_pos = token_columns(raw_line)
+            has_pending = true
+        } else if has_pending {
+            current.lines.push(SongLine {
+                lyrics: raw_line.trim_end()
+                chords: pending
+                chord_positions: pending_pos
+            })
+            pending = Vec.new()
+            pending_pos = Vec.new()
+            has_pending = false
+        } else {
+            current.lines.push(SongLine {
+                lyrics: raw_line.trim_end()
+                chords: Vec.new()
+                chord_positions: Vec.new()
+            })
+        }
+    }
+
+    if has_pending {
+        current.lines.push(SongLine { lyrics: "", chords: pending, chord_positions: pending_pos })
+    }
+    if current.lines.len() > 0 || current.kind != "none" {
+        sections.push(current)
+    }
+
+    SongChart {
+        title
+        artist
+        key
+        capo
+        tempo_bpm
+        time_sig
+        sections
+        unique_chords: unique
+    }
+}
+
+/// Arranges a parsed chart for Month-1 open shapes, first adjusting for any source
+/// `{capo: N}` metadata so the arranger sees true sounding chords.
+pub fn SongChart.arrange_for_month1(song: SongChart, max_capo: u8) -> CapoArrangement {
+    let source_capo = song.capo % 12
+    let sounding: Vec<Chord> = Vec.with_capacity(song.unique_chords.len())
+    for i in 0..song.unique_chords.len() {
+        let c = song.unique_chords[i]
+        if source_capo == 0 {
+            sounding.push(c)
+        } else {
+            sounding.push(c.transpose(source_capo))
+        }
+    }
+    arrange_month1(sounding.view_of(), max_capo)
+}

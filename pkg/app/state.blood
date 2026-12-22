@@ -1,0 +1,177 @@
+namespace fretcoach.app
+
+/// Top-level navigation tabs in Blister Coach.
+@derive(Copy, Eq, Show)
+pub enum AppTab {
+    Session
+    Tuner
+    SongLab
+    Webcam
+}
+
+/// All user and timer messages routed through `ui.app.Runner`.
+@derive(Copy, Eq)
+pub enum Msg {
+    Tick
+    SelectTab(AppTab)
+    SelectDay(u8)
+    SelectBlock(u64)
+    ToggleFingertipMode
+    PluckString(u64)
+    StrumChord(u64)
+    RunRollCall(u64)
+    SelectInputDevice(u32)
+    PickDemoSong(u64)
+    SetCapo(u8)
+    TogglePracticeMode
+    AdjustTempo(i64)
+    ToggleMetronome
+    OmcStart
+    OmcTapChange
+    ToggleCam
+    CalibReset
+    CalibPresetDefault
+    CheckFormNow
+    AskTheoryPreset(u64)
+    Quit
+}
+
+/// Complete state of the Blister Coach native Blood app.
+pub struct AppState {
+    pub active_tab: AppTab
+    pub current_day: u8
+    pub active_block: u64
+    pub fingertip_saver_15m: bool
+    pub elapsed_ticks: u64
+
+    // Music & curriculum
+    pub grips: Vec<fretcoach.music.ChordGrip>
+    pub lessons: Vec<fretcoach.music.DailyLesson>
+    pub active_chord: u64
+    pub demo_song_idx: u64
+    pub capo: u8
+
+    // Live audio, tuner, onset & chord detection
+    pub tuner: LiveTuner
+    pub synth: GuitarSynth
+    pub onset: fretcoach.dsp.OnsetDetector
+    pub last_chord_label: str
+    pub last_chord_score: f32
+    pub last_chord_match: bool
+    pub roll_call_string: u64
+    pub roll_call_msg: str
+    pub metronome_on: bool
+    pub metronome_bpm: u64
+    pub beat_counter: u64
+
+    // Drills & coaching
+    pub practice: fretcoach.coach.PracticeRunner
+    pub omc: fretcoach.coach.OmcCounter
+    pub omc_running: bool
+    pub omc_seconds_left: u64
+    pub coach_note: str
+    pub form_check_note: str
+    pub lm_studio_online: bool
+
+    // Hardware & webcam
+    pub input_devices: Vec<str>
+    pub selected_device: u32
+    pub cam_on: bool
+    pub cam_running: bool
+    pub cam_w: u32
+    pub cam_h: u32
+    pub cam_seq: u64
+    pub cam_img: ui.ImageId
+    pub cam_buf: Vec<u8>
+    pub cam_auth: fretcoach.mac_av.AuthStatus
+    pub mic_auth: fretcoach.mac_av.AuthStatus
+    pub audio_in_ok: bool
+    pub audio_out_ok: bool
+    pub ort_available: bool
+
+    // Fretboard calibration & hand tracking
+    pub calib: fretcoach.dsp.FretboardCalib
+    pub calib_ready: bool
+    pub strum_tracker: fretcoach.mac_av.StrumTracker
+    pub last_strum_dir: fretcoach.mac_av.StrumDirection
+    pub left_hand: fretcoach.mac_av.HandPose
+    pub right_hand: fretcoach.mac_av.HandPose
+
+    pub status_line: str
+}
+
+/// Default 4-corner calibration rectangle for a 460x345 webcam preview.
+pub fn default_preview_calib() -> fretcoach.dsp.FretboardCalib {
+    fretcoach.dsp.FretboardCalib.new(
+        fretcoach.dsp.Point2 { x: 65.0, y: 125.0 },
+        fretcoach.dsp.Point2 { x: 65.0, y: 205.0 },
+        fretcoach.dsp.Point2 { x: 395.0, y: 118.0 },
+        fretcoach.dsp.Point2 { x: 395.0, y: 212.0 },
+    )
+}
+
+pub fn AppState.new() -> AppState {
+    let loop_cfg = fretcoach.coach.LoopConfig {
+        start_bar: 1
+        end_bar: 4
+        tempo_pct: 60
+        target_bpm: 80
+    }
+    AppState {
+        active_tab: .Session
+        current_day: 1
+        active_block: 0
+        fingertip_saver_15m: false
+        elapsed_ticks: 0
+
+        grips: fretcoach.music.month1_grips()
+        lessons: fretcoach.music.month1_lessons()
+        active_chord: 0
+        demo_song_idx: 0
+        capo: 0
+
+        tuner: LiveTuner.new()
+        synth: GuitarSynth.new()
+        onset: fretcoach.dsp.OnsetDetector.new(48000u32)
+        last_chord_label: "—"
+        last_chord_score: 0.0
+        last_chord_match: false
+        roll_call_string: 0
+        roll_call_msg: "Pick a string and pluck it cleanly to verify no buzz or muting."
+        metronome_on: false
+        metronome_bpm: 60
+        beat_counter: 0
+
+        practice: fretcoach.coach.PracticeRunner.new(.WaitMode, loop_cfg)
+        omc: fretcoach.coach.OmcCounter.new()
+        omc_running: false
+        omc_seconds_left: 60
+        coach_note: "Welcome to Blister Coach! Start with Day 1: tune your Fender, roll-call A, then groove."
+        form_check_note: "Click 'Check My Form' when stuck on a chord to send a blind hand snapshot to LM Studio."
+        lm_studio_online: false
+
+        input_devices: []
+        selected_device: 0
+        cam_on: true
+        cam_running: false
+        cam_w: 0
+        cam_h: 0
+        cam_seq: 0
+        cam_img: ui.ImageId.none()
+        cam_buf: Vec.filled(640 * 480 * 4, 0)
+        cam_auth: .NotDetermined
+        mic_auth: .NotDetermined
+        audio_in_ok: false
+        audio_out_ok: false
+        ort_available: false
+
+        calib: default_preview_calib()
+        calib_ready: true
+        strum_tracker: fretcoach.mac_av.StrumTracker.new()
+        last_strum_dir: .None
+        left_hand: fretcoach.mac_av.HandPose.absent()
+        right_hand: fretcoach.mac_av.HandPose.absent()
+
+        status_line: "Ready — Day 1 of 28 · Acoustic-Electric Fender"
+    }
+}

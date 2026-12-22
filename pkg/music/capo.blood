@@ -1,0 +1,132 @@
+namespace fretcoach.music
+
+/// One chord in a Month-1 arrangement, pairing the physical shape to finger with its sounding chord.
+@derive(Copy, Eq, Show)
+pub struct ArrangedChord {
+    pub sounding: Chord
+    pub shape: Chord
+    pub substituted: bool
+}
+
+/// Result of the deterministic Month-1 Capo Arranger.
+@derive(Eq, Show)
+pub struct CapoArrangement {
+    pub capo: u8
+    pub shape_key: PitchClass
+    pub sounding_key: PitchClass
+    pub unplayable_count: u64
+    pub substitution_count: u64
+    pub cost: u64
+    pub chords: Vec<ArrangedChord>
+}
+
+/// Attempts a safe Month-1 substitution when an exact open shape isn't available yet
+/// (for example, `iii` like Bm in G shapes -> `vi` Em, or `F` -> `Dm`/`C`).
+priv fn substitute_month1(shape: Chord, shape_key: PitchClass) -> Option<Chord> {
+    let deg = (shape.root.to_semitone() + 12 - shape_key.to_semitone()) % 12
+    // iii minor (e.g. Bm in key of G) shares two notes with vi minor (Em) and I major (G).
+    if deg == 4 && shape.quality is .Minor {
+        let vi = Chord.new(shape_key.transpose(9), .Minor)
+        if is_month1_shape(vi) { return .Some(vi) }
+        let tonic = Chord.new(shape_key, .Major)
+        if is_month1_shape(tonic) { return .Some(tonic) }
+    }
+    // vii° / vii minor -> V major
+    if deg == 11 {
+        let five = Chord.new(shape_key.transpose(7), .Major)
+        if is_month1_shape(five) { return .Some(five) }
+    }
+    .None
+}
+
+priv fn family_penalty(key: PitchClass) -> u64 {
+    match key {
+        .G => 0
+        .C => 2
+        .D => 4
+        .A => 8
+        .E => 12
+        _ => 20
+    }
+}
+
+/// Evaluates one `(shape_key, capo)` candidate against `sounding_chords`.
+priv fn score_candidate(
+    sounding_chords: [Chord],
+    shape_key: PitchClass,
+    capo: u8,
+) -> CapoArrangement {
+    let shift_down: u8 = (12 - (capo % 12)) % 12
+    let unplayable: u64 = 0
+    let subs: u64 = 0
+    let out: Vec<ArrangedChord> = Vec.with_capacity(sounding_chords.len())
+
+    for c in sounding_chords {
+        let raw_shape = c.transpose(shift_down)
+        if is_month1_shape(raw_shape) {
+            out.push(ArrangedChord { sounding: c, shape: raw_shape, substituted: false })
+        } else if substitute_month1(raw_shape, shape_key) is .Some(sub) {
+            subs += 1
+            out.push(ArrangedChord { sounding: c, shape: sub, substituted: true })
+        } else {
+            unplayable += 1
+            out.push(ArrangedChord { sounding: c, shape: raw_shape, substituted: false })
+        }
+    }
+
+    let high_capo_penalty: u64 = if capo > 5 { (capo - 5).to_u64() * 8 } else { 0 }
+    let cost = unplayable * 200 + subs * 80 + high_capo_penalty + family_penalty(shape_key) + capo.to_u64()
+
+    CapoArrangement {
+        capo
+        shape_key
+        sounding_key: shape_key.transpose(capo)
+        unplayable_count: unplayable
+        substitution_count: subs
+        cost
+        chords: out
+    }
+}
+
+/// Deterministic Month-1 Capo Arranger:
+/// Finds the lowest-cost `(capo, open-shape family)` in `{G, C, D, A, E}` so `sounding_chords`
+/// can be played in the original sounding key with Month-1 open chords (`A, D, E, Em, Am, C, G, Dm`).
+pub fn arrange_month1(sounding_chords: [Chord], max_capo: u8) -> CapoArrangement {
+    let families: [PitchClass; 5] = [.G, .C, .D, .A, .E]
+    let limit: u8 = if max_capo > 11 { 11 } else { max_capo }
+
+    let best = score_candidate(sounding_chords, .G, 0)
+    for fam in families {
+        for capo_u64 in 0..(limit.to_u64() + 1) {
+            let capo = capo_u64.to_u8()
+            let cand = score_candidate(sounding_chords, fam, capo)
+            if cand.cost < best.cost {
+                best = cand
+            }
+        }
+    }
+    best
+}
+
+/// Formats a Nashville Number label (`"1"`, `"2m"`, `"4"`, `"5"`, `"6m"`) relative to `major_key`.
+pub fn nashville_number(c: Chord, major_key: PitchClass) -> str {
+    let deg = (c.root.to_semitone() + 12 - major_key.to_semitone()) % 12
+    let num = match deg {
+        0 => "1"
+        1 => "b2"
+        2 => "2"
+        3 => "b3"
+        4 => "3"
+        5 => "4"
+        6 => "#4"
+        7 => "5"
+        8 => "b6"
+        9 => "6"
+        10 => "b7"
+        _ => "7"
+    }
+    match c.quality {
+        .Major => num
+        .Minor => "${num}m"
+    }
+}

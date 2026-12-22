@@ -1,0 +1,72 @@
+namespace fretcoach.app
+
+priv fn run_live() -> u8 needs {
+    ui.WindowHost,
+    fretcoach.mac_av.GuitarInput,
+    fretcoach.mac_av.GuitarOutput,
+    fretcoach.mac_av.Webcam,
+    fretcoach.mac_av.HandTracker,
+    fretcoach.coach.LocalCoach,
+} {
+    let state = AppState.new()
+    init_app_hardware(mut state)
+    defer fretcoach.mac_av.Webcam.stop()
+    defer fretcoach.mac_av.GuitarInput.stop()
+    defer fretcoach.mac_av.GuitarOutput.stop()
+
+    let runner = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer runner.close()
+
+    while runner.next(
+        mut state,
+        { _s, mut sh =>
+            sh.window(ui.app.MAIN, "Blister Coach — Pure Blood Guitar Tutor", 1180.0, 740.0)
+            sh.every("tick", std.time.millis(33), Msg.Tick)
+        },
+        render_blister_coach,
+        { mut s, move msg, mut cmds => handle_app_msg(mut s, move msg, mut cmds) },
+    ) {
+        if state.cam_running {
+            let latest_seq = fretcoach.mac_av.Webcam.seq()
+            if latest_seq > state.cam_seq {
+                let w = fretcoach.mac_av.Webcam.width()
+                let h = fretcoach.mac_av.Webcam.height()
+                let need: u64 = w.to_u64() * h.to_u64() * 4
+                if need > 0 && need <= state.cam_buf.len() {
+                    let copied = fretcoach.mac_av.Webcam.copy_rgba(mut state.cam_buf.items.slice_mut(0, need))
+                    if copied > 0 {
+                        state.cam_w = w
+                        state.cam_h = h
+                        state.cam_seq = copied
+                        let _ = runner.with_window(ui.app.MAIN) { mut win =>
+                            let px = state.cam_buf.view_of()[0..need]
+                            if state.cam_img.is_none() {
+                                state.cam_img = win.upload_image(px, w.to_u64(), h.to_u64())
+                            } else {
+                                state.cam_img = win.replace_image(state.cam_img, px, w.to_u64(), h.to_u64())
+                            }
+                        }
+                        runner.invalidate(ui.app.MAIN)
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide {
+        http.Client.Host,
+        http.Call.FromClient,
+        ui.WindowHost,
+        fretcoach.mac_av.MacAv,
+        fretcoach.mac_av.GuitarInput.Live,
+        fretcoach.mac_av.GuitarOutput.Live,
+        fretcoach.mac_av.Webcam.Live,
+        fretcoach.mac_av.HandTracker.Runtime,
+        fretcoach.coach.LocalCoach.LmStudio,
+    } {
+        run_live()
+    }
+}

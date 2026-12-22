@@ -1,0 +1,464 @@
+namespace fretcoach.app
+
+// Hardware-free, network-free integration tests for the live engine.
+// Every test provides deterministic layers:
+//   GuitarInput.SyntheticA2 (110 Hz open A sine), GuitarOutput.Null, Webcam.Mock,
+//   HandTracker.Mock, LocalCoach.Offline (no LM Studio, no sockets).
+
+priv fn dispatch(mut s: AppState, move msg: Msg) needs {
+    fretcoach.mac_av.GuitarInput,
+    fretcoach.mac_av.GuitarOutput,
+    fretcoach.mac_av.Webcam,
+    fretcoach.mac_av.HandTracker,
+    fretcoach.coach.LocalCoach,
+} {
+    let cmds = ui.Cmds.new<Msg>()
+    handle_app_msg(mut s, move msg, mut cmds)
+}
+
+priv fn peak_render(s: AppState) -> f32 {
+    let peak: f32 = 0.0
+    for i in 0..s.synth.render_buf.len() {
+        let a: f32 = s.synth.render_buf[i].abs()
+        if a > peak { peak = a }
+    }
+    peak
+}
+
+test "engine: init_app_hardware populates devices and starts streams with zero hardware" {
+    provide {
+        fretcoach.mac_av.GuitarInput.SyntheticA2,
+        fretcoach.mac_av.GuitarOutput.Null,
+        fretcoach.mac_av.Webcam.Mock,
+        fretcoach.mac_av.HandTracker.Mock,
+    } {
+        let s = AppState.new()
+        init_app_hardware(mut s)
+        assert s.input_devices.len() == 2u64
+        assert s.input_devices[0] == "Synthetic A2 (Open String)"
+        assert s.input_devices[1] == "Synthetic USB Guitar Interface"
+        assert s.selected_device == 0u32
+        assert s.mic_auth == .Authorized
+        assert s.cam_auth == .Authorized
+        assert s.ort_available
+        assert s.audio_in_ok
+        assert s.audio_out_ok
+        assert s.cam_running
+        assert s.status_line.len() > 0u64
+    }
+}
+
+test "engine: .Tick tunes SyntheticA2 to 110 Hz, scores the active chord, and steps WaitMode" {
+    provide {
+        fretcoach.mac_av.GuitarInput.SyntheticA2,
+        fretcoach.mac_av.GuitarOutput.Null,
+        fretcoach.mac_av.Webcam.Mock,
+        fretcoach.mac_av.HandTracker.Mock,
+        fretcoach.coach.LocalCoach.Offline,
+    } {
+        let s = AppState.new()
+        init_app_hardware(mut s)
+        s.audio_in_ok = true
+        s.cam_w = 4u32
+        s.cam_h = 4u32
+        s.cam_seq = 1u64
+
+        dispatch(mut s, .Tick)
+        dispatch(mut s, .Tick)
+
+        assert s.elapsed_ticks == 2u64
+        assert s.mic_auth == .Authorized
+        assert s.cam_auth == .Authorized
+        // 110 Hz open A locks onto string slot 1 ("5 · A") within 2 cents.
+        assert s.tuner.status.has_pitch
+        assert s.tuner.status.string_idx == 1u64
+        assert s.tuner.status.cents.abs() < 2.0
+        assert s.tuner.status.in_tune
+        // Loud signal triggers candidate scoring and a WaitMode rep.
+        assert s.last_chord_score > 0.0
+        assert s.last_chord_label != "—"
+        assert s.practice.total_reps > 0u64
+        // Mock hand tracker saw both hands.
+        assert s.left_hand.present
+        assert s.right_hand.present
+    }
+}
+
+test "engine: RunRollCall reports Clean on SyntheticA2, TooQuiet on silence, WrongPitch when off" {
+    provide {
+        fretcoach.mac_av.GuitarInput.SyntheticA2,
+        fretcoach.mac_av.GuitarOutput.Null,
+        fretcoach.mac_av.Webcam.Mock,
+        fretcoach.mac_av.HandTracker.Mock,
+        fretcoach.coach.LocalCoach.Offline,
+    } {
+        let s = AppState.new()
+        init_app_hardware(mut s)
+
+        // Before any audio chunk arrives the rolling tuner window is silent.
+        dispatch(mut s, .RunRollCall(1u64))
+        assert s.roll_call_string == 1u64
+        assert s.roll_call_msg.contains("Too quiet")
+
+        dispatch(mut s, .Tick)
+        dispatch(mut s, .Tick)
+
+        // 110 Hz sine on the A string slot rings clean.
+        dispatch(mut s, .RunRollCall(1u64))
+        assert s.roll_call_string == 1u64
+        assert s.roll_call_msg == "String 5 (A) rang CLEAN!"
+
+        // Same 110 Hz tone checked against low E is the wrong pitch.
+        dispatch(mut s, .RunRollCall(0u64))
+        assert s.roll_call_string == 0u64
+        assert s.roll_call_msg.contains("Wrong pitch")
+
+        // Capo 2 shifts the expected open A up to ~123.5 Hz, so the open 110 Hz reads off pitch.
+        dispatch(mut s, .SetCapo(2u8))
+        dispatch(mut s, .RunRollCall(1u64))
+        assert s.roll_call_msg.contains("Wrong pitch")
+    }
+}
+
+test "engine: StrumChord(6) and PluckString(0) render non-silent Karplus-Strong audio" {
+    provide {
+        fretcoach.mac_av.GuitarInput.SyntheticA2,
+        fretcoach.mac_av.GuitarOutput.Null,
+        fretcoach.mac_av.Webcam.Mock,
+        fretcoach.mac_av.HandTracker.Mock,
+        fretcoach.coach.LocalCoach.Offline,
+    } {
+        let s = AppState.new()
+        init_app_hardware(mut s)
+
+        dispatch(mut s, .StrumChord(6u64))
+        assert s.active_chord == 6u64
+        assert s.grips[6].chord.label() == "G"
+        assert s.status_line.contains("G")
+        assert peak_render(s) > 0.05
+
+        dispatch(mut s, .PluckString(0u64))
+        assert s.status_line.contains("Low E")
+        assert peak_render(s) > 0.05
+
+        // Out-of-range chord index is a graceful no-op.
+        let before = s.active_chord
+        dispatch(mut s, .StrumChord(999u64))
+        assert s.active_chord == before
+
+        // Capo-aware high-e reference pluck stays audible.
+        dispatch(mut s, .SetCapo(2u8))
+        dispatch(mut s, .PluckString(5u64))
+        assert s.status_line.contains("High e")
+        assert peak_render(s) > 0.02
+    }
+}
+
+test "engine: PickDemoSong(0) arranges Let It Be at Capo 5 and SetCapo keeps tuner in sync" {
+    provide {
+        fretcoach.mac_av.GuitarInput.SyntheticA2,
+        fretcoach.mac_av.GuitarOutput.Null,
+        fretcoach.mac_av.Webcam.Mock,
+        fretcoach.mac_av.HandTracker.Mock,
+        fretcoach.coach.LocalCoach.Offline,
+    } {
+        let s = AppState.new()
+        init_app_hardware(mut s)
+
+        dispatch(mut s, .PickDemoSong(0u64))
+        assert s.demo_song_idx == 0u64
+        assert s.capo == 5u8
+        assert s.tuner.capo == 5u8
+        assert s.status_line.contains("Let It Be")
+        assert s.status_line.contains("Capo 5")
+        assert s.status_line.contains("Play shapes:")
+
+        dispatch(mut s, .PickDemoSong(1u64))
+        assert s.demo_song_idx == 1u64
+        assert s.status_line.contains("Stand By Me")
+        assert s.capo == s.tuner.capo
+
+        dispatch(mut s, .PickDemoSong(2u64))
+        assert s.demo_song_idx == 2u64
+        assert s.status_line.contains("Three Little Birds")
+
+        dispatch(mut s, .PickDemoSong(3u64))
+        assert s.demo_song_idx == 3u64
+        assert s.status_line.contains("F Minor Pop")
+
+        dispatch(mut s, .SetCapo(3u8))
+        assert s.capo == 3u8
+        assert s.tuner.capo == 3u8
+        dispatch(mut s, .SetCapo(99u8))
+        assert s.capo == 11u8
+        assert s.tuner.capo == 11u8
+    }
+}
+
+test "engine: OmcStart + OmcTapChange count clean switches and finish at 30/min pass and 60/min stretch" {
+    provide {
+        fretcoach.mac_av.GuitarInput.SyntheticA2,
+        fretcoach.mac_av.GuitarOutput.Null,
+        fretcoach.mac_av.Webcam.Mock,
+        fretcoach.mac_av.HandTracker.Mock,
+        fretcoach.coach.LocalCoach.Offline,
+    } {
+        let s = AppState.new()
+        init_app_hardware(mut s)
+        // Keep the 1800-tick stopwatch runs pure and fast; audio is covered by other tests.
+        s.audio_in_ok = false
+
+        // Attempt 1: 4 clean switches -> Building, still records personal best 4/min.
+        dispatch(mut s, .OmcStart)
+        assert s.omc_running
+        assert s.omc.active
+        assert s.omc_seconds_left == 60u64
+        for _ in 0..4u64 { dispatch(mut s, .OmcTapChange) }
+        assert s.omc.switches == 4u64
+        for _ in 0..1800u64 {
+            if s.omc_running { dispatch(mut s, .Tick) }
+        }
+        assert !s.omc_running
+        assert s.omc_seconds_left == 60u64
+        assert s.omc.attempts == 1u64
+        assert s.omc.personal_best == 4u64
+        assert s.status_line.contains("OMC done")
+        assert s.status_line.contains("4/min")
+        assert s.status_line.contains("Building")
+        assert s.status_line.contains("30/min")
+        assert s.status_line.contains("60/min")
+
+        // Taps after the window closes do not count.
+        dispatch(mut s, .OmcTapChange)
+        assert s.omc.switches == 4u64
+
+        // Attempt 2: 34 clean switches -> PASS (>= 30/min).
+        dispatch(mut s, .OmcStart)
+        assert s.omc_running
+        assert s.omc.switches == 0u64
+        for _ in 0..34u64 { dispatch(mut s, .OmcTapChange) }
+        assert s.omc.switches == 34u64
+        for _ in 0..1800u64 {
+            if s.omc_running { dispatch(mut s, .Tick) }
+        }
+        assert !s.omc_running
+        assert s.omc.attempts == 2u64
+        assert s.omc.personal_best == 34u64
+        assert s.status_line.contains("34/min")
+        assert s.status_line.contains("PASS")
+        assert s.status_line.contains("New personal best")
+
+        // Attempt 3: 62 clean switches -> STRETCH (>= 60/min).
+        dispatch(mut s, .OmcStart)
+        for _ in 0..62u64 { dispatch(mut s, .OmcTapChange) }
+        assert s.omc.switches == 62u64
+        for _ in 0..1800u64 {
+            if s.omc_running { dispatch(mut s, .Tick) }
+        }
+        assert !s.omc_running
+        assert s.omc.attempts == 3u64
+        assert s.omc.personal_best == 62u64
+        assert s.status_line.contains("62/min")
+        assert s.status_line.contains("STRETCH")
+    }
+}
+
+test "engine: CheckFormNow and AskTheoryPreset return clean offline coaching messages" {
+    provide {
+        fretcoach.mac_av.GuitarInput.SyntheticA2,
+        fretcoach.mac_av.GuitarOutput.Null,
+        fretcoach.mac_av.Webcam.Mock,
+        fretcoach.mac_av.HandTracker.Mock,
+        fretcoach.coach.LocalCoach.Offline,
+    } {
+        let s = AppState.new()
+        init_app_hardware(mut s)
+
+        // No webcam frame yet -> helpful guidance instead of an empty note.
+        dispatch(mut s, .CheckFormNow)
+        assert s.form_check_note.contains("No camera frame yet")
+        assert s.form_check_note.contains("Check My Form")
+
+        // Simulate the 4x4 RGBA frame Webcam.Mock delivers to the preview buffer.
+        s.cam_w = 4u32
+        s.cam_h = 4u32
+        s.cam_seq = 1u64
+        for i in 0..64u64 {
+            s.cam_buf[i] = if i % 4u64 == 3u64 { 255u8 } else { 128u8 }
+        }
+        dispatch(mut s, .CheckFormNow)
+        assert s.form_check_note.contains("Offline form check")
+        assert s.form_check_note.contains("4x4")
+        assert s.form_check_note.contains("TIP:")
+        assert s.status_line.contains("offline posture guidance")
+
+        // Theory presets answer offline with real beginner explanations.
+        dispatch(mut s, .AskTheoryPreset(0u64))
+        assert s.coach_note.len() > 20u64
+        assert s.coach_note.contains("Offline coach")
+
+        dispatch(mut s, .AskTheoryPreset(1u64))
+        assert s.coach_note.contains("capo")
+        assert s.coach_note.contains("semitone")
+
+        dispatch(mut s, .AskTheoryPreset(2u64))
+        assert s.coach_note.contains("strumming arm")
+        assert s.coach_note.contains("pendulum")
+
+        dispatch(mut s, .AskTheoryPreset(3u64))
+        assert s.coach_note.contains("30 clean switches")
+        assert s.coach_note.contains("60 per minute")
+    }
+}
+
+test "engine: webcam frames drive HandTracker.Mock and StrumTracker direction" {
+    provide {
+        fretcoach.mac_av.GuitarInput.SyntheticA2,
+        fretcoach.mac_av.GuitarOutput.Null,
+        fretcoach.mac_av.Webcam.Mock,
+        fretcoach.mac_av.HandTracker.Mock,
+        fretcoach.coach.LocalCoach.Offline,
+    } {
+        let s = AppState.new()
+        init_app_hardware(mut s)
+        s.audio_in_ok = false
+        assert s.ort_available
+        assert s.cam_running
+
+        // Without a frame size, hand tracking is skipped cleanly.
+        for _ in 0..4u64 { dispatch(mut s, .Tick) }
+        assert !s.left_hand.present
+        assert s.last_strum_dir == .None
+
+        s.cam_w = 4u32
+        s.cam_h = 4u32
+        s.cam_seq = 1u64
+        for _ in 0..24u64 { dispatch(mut s, .Tick) }
+
+        assert s.left_hand.present
+        assert s.right_hand.present
+        assert !s.left_hand.is_right
+        assert s.right_hand.is_right
+        assert s.left_hand.confidence > 0.9
+        assert s.last_strum_dir != .None
+        assert s.last_strum_dir == s.strum_tracker.last
+    }
+}
+
+test "engine: navigation, practice, tempo, metronome, device, camera, calibration and quit messages" {
+    provide {
+        fretcoach.mac_av.GuitarInput.SyntheticA2,
+        fretcoach.mac_av.GuitarOutput.Null,
+        fretcoach.mac_av.Webcam.Mock,
+        fretcoach.mac_av.HandTracker.Mock,
+        fretcoach.coach.LocalCoach.Offline,
+    } {
+        let s = AppState.new()
+        init_app_hardware(mut s)
+        s.audio_in_ok = false
+
+        // Tabs.
+        dispatch(mut s, .SelectTab(.Tuner))
+        assert s.active_tab == .Tuner
+        assert s.status_line.contains("Tuner")
+        dispatch(mut s, .SelectTab(.SongLab))
+        assert s.active_tab == .SongLab
+        dispatch(mut s, .SelectTab(.Webcam))
+        assert s.active_tab == .Webcam
+        dispatch(mut s, .SelectTab(.Session))
+        assert s.active_tab == .Session
+
+        // Days clamp to 1..=28.
+        dispatch(mut s, .SelectDay(0u8))
+        assert s.current_day == 1u8
+        dispatch(mut s, .SelectDay(200u8))
+        assert s.current_day == 28u8
+        dispatch(mut s, .SelectDay(9u8))
+        assert s.current_day == 9u8
+        assert s.status_line.contains("Day 9 of 28")
+        assert s.status_line.contains("C + C-Am Anchor")
+
+        // Blocks clamp to the active session length; fingertip mode trims 5 -> 4 blocks.
+        dispatch(mut s, .SelectBlock(999u64))
+        assert s.active_block == 4u64
+        dispatch(mut s, .ToggleFingertipMode)
+        assert s.fingertip_saver_15m
+        assert s.active_block == 3u64
+        dispatch(mut s, .SelectBlock(0u64))
+        assert s.active_block == 0u64
+        dispatch(mut s, .ToggleFingertipMode)
+        assert !s.fingertip_saver_15m
+        dispatch(mut s, .SelectBlock(2u64))
+        assert s.active_block == 2u64
+        assert s.status_line.contains("Drills")
+
+        // Practice mode toggle (Wait <-> Tempo).
+        assert s.practice.mode == .WaitMode
+        dispatch(mut s, .TogglePracticeMode)
+        assert s.practice.mode == .TempoMode
+        assert s.status_line.contains("Tempo Mode")
+        dispatch(mut s, .TogglePracticeMode)
+        assert s.practice.mode == .WaitMode
+        assert s.status_line.contains("Wait Mode")
+
+        // Metronome tempo clamps to 40..=140 BPM.
+        dispatch(mut s, .AdjustTempo(1000i64))
+        assert s.metronome_bpm == 140u64
+        dispatch(mut s, .AdjustTempo(-1000i64))
+        assert s.metronome_bpm == 40u64
+        dispatch(mut s, .AdjustTempo(20i64))
+        assert s.metronome_bpm == 60u64
+        dispatch(mut s, .AdjustTempo(0i64))
+        assert s.metronome_bpm == 60u64
+
+        // Metronome at 60 BPM = 30 ticks per beat: beats fire and beat_counter wraps.
+        dispatch(mut s, .ToggleMetronome)
+        assert s.metronome_on
+        assert s.status_line.contains("Metronome ON")
+        for _ in 0..14u64 { dispatch(mut s, .Tick) }
+        assert s.beat_counter == 14u64
+        for _ in 0..15u64 { dispatch(mut s, .Tick) }
+        assert s.beat_counter == 29u64
+        dispatch(mut s, .Tick)
+        assert s.beat_counter == 0u64
+        assert peak_render(s) > 0.01
+        dispatch(mut s, .ToggleMetronome)
+        assert !s.metronome_on
+
+        // CoreAudio input device switching.
+        dispatch(mut s, .SelectInputDevice(1u32))
+        assert s.selected_device == 1u32
+        assert s.status_line.contains("Synthetic USB Guitar Interface")
+        dispatch(mut s, .SelectInputDevice(99u32))
+        assert s.selected_device == 1u32
+        assert s.status_line.contains("Unknown audio input device")
+        dispatch(mut s, .SelectInputDevice(0u32))
+        assert s.selected_device == 0u32
+        assert s.status_line.contains("Synthetic A2 (Open String)")
+
+        // Webcam toggle off/on.
+        dispatch(mut s, .ToggleCam)
+        assert !s.cam_on
+        assert !s.cam_running
+        assert s.status_line.contains("Webcam paused")
+        dispatch(mut s, .ToggleCam)
+        assert s.cam_on
+        assert s.cam_running
+
+        // Calibration reset & default preset.
+        dispatch(mut s, .CalibReset)
+        assert s.calib_ready
+        assert s.status_line.contains("calibration reset")
+        dispatch(mut s, .CalibPresetDefault)
+        assert s.calib_ready
+        assert s.status_line.contains("Default fretboard calibration preset")
+
+        // Quit pushes exactly one Quit effect.
+        let cmds = ui.Cmds.new<Msg>()
+        handle_app_msg(mut s, .Quit, mut cmds)
+        assert ui.Cmds.len(cmds) == 1u64
+        let eff = ui.Cmds.pop(mut cmds)
+        assert eff.is_some()
+        assert ui.Cmds.is_empty(cmds)
+    }
+}

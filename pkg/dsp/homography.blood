@@ -1,0 +1,258 @@
+namespace fretcoach.dsp
+
+/// A 2-D point in screen pixels or normalized fretboard coordinates.
+@derive(Copy, Show)
+pub struct Point2 {
+    pub x: f64
+    pub y: f64
+}
+
+/// One fingertip mapped onto the fretboard: `string` 1..6 (1 = high e, 6 = low E) and `fret`
+/// 0..12, with `u` (nut -> 12th fret) and `v` (low E -> high e) in normalized board coordinates.
+@derive(Copy, Show)
+pub struct FretHit {
+    pub string: u8
+    pub fret: u8
+    pub on_fretboard: bool
+    pub u: f64
+    pub v: f64
+}
+
+/// 4-corner fretboard calibration: a 3x3 perspective homography screen -> normalized fretboard
+/// `(u, v)` (`u`: nut 0 -> 12th fret 1; `v`: low-E 0 -> high-e 1) and its exact inverse
+/// fretboard -> screen for drawing fret wires and target fingertip dots on the webcam feed.
+@derive(Show)
+pub struct FretboardCalib {
+    pub screen_to_board: [f64; 9]
+    pub board_to_screen: [f64; 9]
+}
+
+/// Number of frets mapped onto the normalized `u` axis.
+pub const CALIB_FRETS: u8 = 12
+
+/// Solves the 8x8 linear system `m` (augmented, row-major 8 rows x 9 cols) with Gauss-Jordan
+/// elimination and partial pivoting. Returns `.None` when a pivot is numerically singular.
+priv fn solve_8x8(mut m: Vec<f64>) -> Option<[f64; 8]> {
+    let x: [f64; 8] = [0.0; 8]
+    for col in 0..8u64 {
+        let piv = col
+        let piv_abs = m[col * 9 + col].abs()
+        for r in (col + 1)..8u64 {
+            let v = m[r * 9 + col].abs()
+            if v > piv_abs {
+                piv_abs = v
+                piv = r
+            }
+        }
+        if piv_abs < 1.0e-12 { return .None }
+        if piv != col {
+            for c in 0..9u64 {
+                let tmp = m[col * 9 + c]
+                m[col * 9 + c] = m[piv * 9 + c]
+                m[piv * 9 + c] = tmp
+            }
+        }
+        let diag = m[col * 9 + col]
+        for c in col..9u64 {
+            m[col * 9 + c] = m[col * 9 + c] / diag
+        }
+        for r in 0..8u64 {
+            if r == col { continue }
+            let factor = m[r * 9 + col]
+            if factor == 0.0 { continue }
+            for c in col..9u64 {
+                m[r * 9 + c] = m[r * 9 + c] - factor * m[col * 9 + c]
+            }
+        }
+    }
+    for r in 0..8u64 { x[r] = m[r * 9 + 8] }
+    .Some(x)
+}
+
+/// Solves the 3x3 homography `h` (row-major, `h[8] = 1`) mapping four `src` points to `dst`.
+priv fn solve_homography(src: [Point2; 4], dst: [Point2; 4]) -> Option<[f64; 9]> {
+    let m: Vec<f64> = Vec.with_capacity(72)
+    for i in 0..4u64 {
+        let x = src[i].x
+        let y = src[i].y
+        let u = dst[i].x
+        let v = dst[i].y
+        // Row 2i: [x y 1 0 0 0 -x*u -y*u | u]
+        m.push(x)
+        m.push(y)
+        m.push(1.0)
+        m.push(0.0)
+        m.push(0.0)
+        m.push(0.0)
+        m.push(-x * u)
+        m.push(-y * u)
+        m.push(u)
+        // Row 2i+1: [0 0 0 x y 1 -x*v -y*v | v]
+        m.push(0.0)
+        m.push(0.0)
+        m.push(0.0)
+        m.push(x)
+        m.push(y)
+        m.push(1.0)
+        m.push(-x * v)
+        m.push(-y * v)
+        m.push(v)
+    }
+    let h = solve_8x8(mut m)?
+    .Some([h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1.0])
+}
+
+/// Applies a row-major 3x3 homography to `(x, y)`; `.None` at the line at infinity.
+priv fn apply_homography(h: [f64; 9], x: f64, y: f64) -> Option<Point2> {
+    let w = h[6] * x + h[7] * y + h[8]
+    if w.abs() < 1.0e-12 { return .None }
+    let u = (h[0] * x + h[1] * y + h[2]) / w
+    let v = (h[3] * x + h[4] * y + h[5]) / w
+    .Some(Point2 { x: u, y: v })
+}
+
+/// Identity homography used only as a defensive fallback for degenerate (collinear/duplicate)
+/// corner taps.
+priv fn identity_h() -> [f64; 9] {
+    [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+}
+
+/// Builds a calibration from 4 user-tapped screen corners:
+/// `nut_low_e` (u=0, v=0), `nut_high_e` (u=0, v=1), `fret12_low_e` (u=1, v=0), and
+/// `fret12_high_e` (u=1, v=1). Solves both the screen -> fretboard homography and its inverse.
+pub fn FretboardCalib.new(
+    nut_low_e: Point2,
+    nut_high_e: Point2,
+    fret12_low_e: Point2,
+    fret12_high_e: Point2,
+) -> FretboardCalib {
+    let screen: [Point2; 4] = [nut_low_e, nut_high_e, fret12_low_e, fret12_high_e]
+    let board: [Point2; 4] = [
+        Point2 { x: 0.0, y: 0.0 }
+        Point2 { x: 0.0, y: 1.0 }
+        Point2 { x: 1.0, y: 0.0 }
+        Point2 { x: 1.0, y: 1.0 }
+    ]
+    let s2b = solve_homography(screen, board) ?? identity_h()
+    let b2s = solve_homography(board, screen) ?? identity_h()
+    FretboardCalib { screen_to_board: s2b, board_to_screen: b2s }
+}
+
+/// Maps a screen point to normalized fretboard `(u, v)` (`.None` on the line at infinity).
+pub fn screen_to_fretboard(calib: FretboardCalib, pt: Point2) -> Option<Point2> {
+    apply_homography(calib.screen_to_board, pt.x, pt.y)
+}
+
+/// Maps normalized fretboard `(u, v)` back to screen pixels so the UI can draw fret wires and
+/// target finger dots directly on the webcam feed.
+pub fn fretboard_to_screen(calib: FretboardCalib, u: f64, v: f64) -> Point2 {
+    apply_homography(calib.board_to_screen, u, v) ?? Point2 { x: 0.0, y: 0.0 }
+}
+
+/// Equal-tempered fret wire position on the normalized `u` axis (nut = 0, 12th fret = 1):
+/// `u_n = 2 * (1 - 2^(-n/12))`.
+pub fn fret_wire_u(fret: u8) -> f64 {
+    let f = if fret > 24u8 { 24u8 } else { fret }
+    2.0 * (1.0 - std.f64.pow(2.0, -f.to_f64() / 12.0))
+}
+
+/// Maps a screen fingertip point to its string (`1..6`), fret (`0..12`) and whether it lies on
+/// the calibrated fretboard. Returns `.None` only when the homography is undefined at that point.
+pub fn map_fingertip(calib: FretboardCalib, pt: Point2) -> Option<FretHit> {
+    let uv = screen_to_fretboard(calib, pt)?
+    let tol = 0.02
+    let on_fretboard = uv.x >= -tol && uv.x <= 1.0 + tol && uv.y >= -tol && uv.y <= 1.0 + tol
+
+    // v: 0 = low E (string 6) -> 1 = high e (string 1); each string owns 1/6 of the board.
+    let vc = std.f64.clamp(uv.y, 0.0, 1.0 - 1.0e-9)
+    let s_idx = std.f64.floor(vc * 6.0).to_i64()
+    let string_num = (6 - s_idx).to_u8()
+
+    // Fret = largest fret number whose wire is at or behind u (nut corner -> open string 0).
+    let uc = std.f64.clamp(uv.x, 0.0, 1.0)
+    let fret_num: u8 = 0
+    for n in 1..=(CALIB_FRETS.to_u64()) {
+        if uc + 1.0e-9 >= fret_wire_u(n.to_u8()) { fret_num = n.to_u8() }
+    }
+
+    .Some(FretHit { string: string_num, fret: fret_num, on_fretboard, u: uv.x, v: uv.y })
+}
+
+/// Low-latency One Euro filter (Casiez et al. 2012) for one 2-D landmark (`Point2`, e.g. a
+/// webcam fingertip): adaptive cutoff = `min_cutoff + beta * |smoothed velocity|` removes
+/// jitter at rest while keeping fast strumming/fretting motion responsive.
+@derive(Show)
+pub struct OneEuroFilter {
+    pub min_cutoff: f64
+    pub beta: f64
+    pub d_cutoff: f64
+    priv has_prev: bool
+    priv px: f64
+    priv py: f64
+    priv dx: f64
+    priv dy: f64
+    priv t_prev: f64
+}
+
+/// Smoothing constant for an exponential low-pass at `cutoff` Hz and step `dt` seconds.
+priv fn one_euro_alpha(cutoff: f64, dt: f64) -> f64 {
+    let safe_cutoff = if cutoff > 1.0e-6 { cutoff } else { 1.0e-6 }
+    let tau = 1.0 / (std.f64.TAU * safe_cutoff)
+    1.0 / (1.0 + tau / dt)
+}
+
+/// Creates a One Euro filter. Typical webcam landmarks at ~30 fps: `min_cutoff = 1.0`,
+/// `beta = 0.007`, `d_cutoff = 1.0`.
+pub fn OneEuroFilter.new(min_cutoff: f64, beta: f64, d_cutoff: f64) -> OneEuroFilter {
+    OneEuroFilter {
+        min_cutoff
+        beta
+        d_cutoff
+        has_prev: false
+        px: 0.0
+        py: 0.0
+        dx: 0.0
+        dy: 0.0
+        t_prev: 0.0
+    }
+}
+
+/// Clears filter history so the next sample re-initializes the filter.
+pub fn OneEuroFilter.reset(mut f: OneEuroFilter) {
+    f.has_prev = false
+    f.px = 0.0
+    f.py = 0.0
+    f.dx = 0.0
+    f.dy = 0.0
+    f.t_prev = 0.0
+}
+
+/// Filters `pt` at `timestamp_s` seconds and returns the smoothed `Point2`.
+pub fn OneEuroFilter.filter(mut f: OneEuroFilter, pt: Point2, timestamp_s: f64) -> Point2 {
+    if !f.has_prev {
+        f.has_prev = true
+        f.px = pt.x
+        f.py = pt.y
+        f.dx = 0.0
+        f.dy = 0.0
+        f.t_prev = timestamp_s
+        return pt
+    }
+    let dt_raw = timestamp_s - f.t_prev
+    let dt = if dt_raw > 1.0e-6 { dt_raw } else { 1.0 / 60.0 }
+    f.t_prev = timestamp_s
+
+    let ad = one_euro_alpha(f.d_cutoff, dt)
+    let dx_raw = (pt.x - f.px) / dt
+    let dy_raw = (pt.y - f.py) / dt
+    f.dx = ad * dx_raw + (1.0 - ad) * f.dx
+    f.dy = ad * dy_raw + (1.0 - ad) * f.dy
+
+    let cutoff_x = f.min_cutoff + f.beta * f.dx.abs()
+    let cutoff_y = f.min_cutoff + f.beta * f.dy.abs()
+    let ax = one_euro_alpha(cutoff_x, dt)
+    let ay = one_euro_alpha(cutoff_y, dt)
+    f.px = ax * pt.x + (1.0 - ax) * f.px
+    f.py = ay * pt.y + (1.0 - ay) * f.py
+    Point2 { x: f.px, y: f.py }
+}

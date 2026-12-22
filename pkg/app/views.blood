@@ -1,0 +1,690 @@
+namespace fretcoach.app
+
+// ---------------------------------------------------------------------------
+// Blister Coach — Wave 2 full UI (4 tabs + canvas diagrams/overlay)
+// ---------------------------------------------------------------------------
+
+priv fn bc_tab_index(tab: AppTab) -> u64 {
+    match tab {
+        .Session => 0
+        .Tuner => 1
+        .SongLab => 2
+        .Webcam => 3
+    }
+}
+
+priv fn bc_auth_text(a: fretcoach.mac_av.AuthStatus) -> str {
+    match a {
+        .Authorized => "Authorized"
+        .Denied => "Denied (check macOS Privacy)"
+        .Restricted => "Restricted"
+        .NotDetermined => "Pending"
+    }
+}
+
+priv fn bc_chord(raw: str) -> fretcoach.music.Chord {
+    fretcoach.music.parse_chord(raw) ?? fretcoach.music.Chord.new(.G, .Major)
+}
+
+priv fn bc_demo_song(idx: u64) -> (str, str, Vec<fretcoach.music.Chord>) {
+    match idx {
+        0 => ("Let It Be", "C – G – Am – F", [bc_chord("C"), bc_chord("G"), bc_chord("Am"), bc_chord("F")])
+        1 => ("Stand By Me", "A – F#m – D – E", [bc_chord("A"), bc_chord("F#m"), bc_chord("D"), bc_chord("E")])
+        2 => ("Three Little Birds", "A – D – E", [bc_chord("A"), bc_chord("D"), bc_chord("E")])
+        _ => ("F Minor Pop", "Fm – Db – Ab – Eb", [bc_chord("Fm"), bc_chord("Db"), bc_chord("Ab"), bc_chord("Eb")])
+    }
+}
+
+priv fn bc_lesson_index(s: AppState) -> u64 {
+    for i in 0..s.lessons.len() {
+        if s.lessons[i].day == s.current_day {
+            return i
+        }
+    }
+    0
+}
+
+priv fn bc_grip_index(s: AppState) -> u64 {
+    if s.grips.len() > 0 && s.active_chord < s.grips.len() { s.active_chord } else { 0 }
+}
+
+priv fn bc_block_index(s: AppState, count: u64) -> u64 {
+    if count > 0 && s.active_block < count { s.active_block } else { 0 }
+}
+
+priv fn bc_strum_level_name(l: fretcoach.music.StrumLevel) -> str {
+    match l {
+        .L1AllDowns => "L1 All-Downs"
+        .L2DownUpEighths => "L2 Down-Up Eighths"
+        .L3FolkDduUdu => "L3 Folk Strum"
+        .Waltz34 => "Waltz 3/4"
+        .Sway68 => "Sway 6/8"
+    }
+}
+
+priv fn bc_strum_dir_name(d: fretcoach.mac_av.StrumDirection) -> str {
+    match d {
+        .None => "Rest"
+        .Down => "Downstroke ↓"
+        .Up => "Upstroke ↑"
+    }
+}
+
+priv fn bc_ref_string(i: u64) -> str {
+    match i {
+        0 => "6 · E2"
+        1 => "5 · A2"
+        2 => "4 · D3"
+        3 => "3 · G3"
+        4 => "2 · B3"
+        _ => "1 · e4"
+    }
+}
+
+priv fn bc_joined(items: Vec<str>) -> str {
+    if items.len() == 0 { return "—" }
+    let out: str = ""
+    for i in 0..items.len() {
+        if i > 0 { out.push(" · ") }
+        out.push(items[i])
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Root view: header + badges + 4-tab bar + active tab body + Cmd+Q shortcut
+// ---------------------------------------------------------------------------
+
+pub fn render_blister_coach(_id: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let root_style = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(14, 16, 22, 1.0))
+        pad: ui.Insets.all(16.0)
+    })
+    let title_st = v.style(ui.Style {
+        font: ui.Font.sized(24.0, ui.FACE_BOLD)
+        color: .Some(ui.Color.srgb(251, 191, 36, 1.0))
+    })
+    let sub_st = v.style(ui.Style {
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR)
+        color: .Some(t.muted)
+    })
+
+    v.col("bc_root", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: root_style }) { mut v =>
+        // Dark-studio header with Blister Coach title, live status line and hardware badges.
+        v.row("bc_header", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.col("bc_title_col", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+                v.text("bc_title", "Blister Coach", title_st)
+                v.text("bc_status", s.status_line, sub_st)
+            }
+            v.row("bc_badges", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                let mic_tone: ui.kit.BadgeTone = if s.audio_in_ok { .Ok } else { .Warn }
+                let cam_tone: ui.kit.BadgeTone = if s.cam_running { .Ok } else { .Neutral }
+                let ort_tone: ui.kit.BadgeTone = if s.ort_available { .Ok } else { .Neutral }
+                let lm_tone: ui.kit.BadgeTone = if s.lm_studio_online { .Ok } else { .Warn }
+                ui.kit.badge(mut v, "bc_mic_badge", if s.audio_in_ok { "Mic: Live" } else { "Mic: Off" }, mic_tone, .Dark)
+                ui.kit.badge(mut v, "bc_cam_badge", if s.cam_running { "Cam: Live" } else { "Cam: Idle" }, cam_tone, .Dark)
+                ui.kit.badge(mut v, "bc_ort_badge", if s.ort_available { "ORT: Ready" } else { "ORT: Off" }, ort_tone, .Dark)
+                ui.kit.badge(mut v, "bc_lm_badge", if s.lm_studio_online { "LM Studio: Online" } else { "LM Studio: Offline" }, lm_tone, .Dark)
+            }
+        }
+
+        // 4-tab bar: Session / Tuner / Song Lab / Webcam.
+        ui.kit.tabs(
+            mut v,
+            "bc_tabs",
+            ["Session", "Tuner", "Song Lab", "Webcam"],
+            bc_tab_index(s.active_tab),
+            .Pill,
+            .Dark,
+            |i| match i {
+                0 => .SelectTab(.Session)
+                1 => .SelectTab(.Tuner)
+                2 => .SelectTab(.SongLab)
+                _ => .SelectTab(.Webcam)
+            },
+        )
+
+        // Active tab body.
+        match s.active_tab {
+            .Session => render_session_tab(s, mut v)
+            .Tuner => render_tuner_tab(s, mut v)
+            .SongLab => render_songlab_tab(s, mut v)
+            .Webcam => render_webcam_tab(s, mut v)
+        }
+    }
+
+    // Shortcut: Cmd+Q quits the app.
+    v.key(ui.KeyIn.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
+}
+
+// ---------------------------------------------------------------------------
+// Tab 1: Session — 30-Min Daily Course Runner
+// ---------------------------------------------------------------------------
+
+priv fn render_session_tab(s: AppState, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let amber = ui.Color.srgb(251, 191, 36, 1.0)
+    let card_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(24, 27, 36, 1.0))
+        radius: 12.0
+        pad: ui.Insets.all(14.0)
+    })
+    let amber_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(amber) })
+    let big_st = v.style(ui.Style { font: ui.Font.sized(17.0, ui.FACE_BOLD), color: .Some(ui.Color.srgb(244, 244, 245, 1.0)) })
+    let body_st = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(228, 228, 231, 1.0)) })
+    let dim_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(t.muted) })
+
+    let blocks = if s.fingertip_saver_15m {
+        fretcoach.music.daily_15m_fingertip_saver_blocks()
+    } else {
+        fretcoach.music.daily_30m_blocks()
+    }
+    let bi = bc_block_index(s, blocks.len())
+    let li = bc_lesson_index(s)
+    let ci = bc_grip_index(s)
+    let has_lesson = s.lessons.len() > 0
+    let has_grips = s.grips.len() > 0
+    let lesson_level_txt = if has_lesson { bc_strum_level_name(s.lessons[li].strum_level) } else { "—" }
+
+    v.scroll("sess_scroll", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }, |mut v| {
+        // Day navigation: Prev / title / Next / Week jumps.
+        v.row("sess_day_nav", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+            let prev_day: u8 = if s.current_day > 1 { s.current_day - 1 } else { 1 }
+            let next_day: u8 = if s.current_day < 28 { s.current_day + 1 } else { 28 }
+            ui.kit.button(mut v, "sess_prev_day", "← Prev", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, .Dark, .SelectDay(prev_day))
+            let day_title = if has_lesson {
+                "Day ${s.current_day} of 28 · ${s.lessons[li].title}"
+            } else {
+                "Day ${s.current_day} of 28"
+            }
+            v.text("sess_day_title", day_title, big_st)
+            ui.kit.button(mut v, "sess_next_day", "Next →", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, .Dark, .SelectDay(next_day))
+            v.spacer("sess_day_spacer", .Fill, .Fixed { pt: 1.0 })
+            let lesson_week: u8 = if has_lesson { s.lessons[li].week } else { 1 }
+            for wk in 1..=4u8 {
+                let kind: ui.kit.ButtonKind = if wk == lesson_week { .Primary } else { .Ghost }
+                let start_day: u8 = (wk - 1) * 7 + 1
+                ui.kit.button(mut v, "sess_wk_${wk}", "Wk ${wk}", ui.kit.ButtonStyle { kind, size: .Sm }, .Dark, .SelectDay(start_day))
+            }
+        })
+
+        // Day 1..28 selector buttons in two compact rows of 14.
+        v.col("sess_day_grid", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }, |mut v| {
+            for gr in 0..2u64 {
+                v.row("sess_day_row_${gr}", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }, |mut v| {
+                    for gc in 0..14u64 {
+                        let d: u8 = (gr * 14 + gc + 1).to_u8()
+                        let kind: ui.kit.ButtonKind = if d == s.current_day { .Primary } else { .Secondary }
+                        ui.kit.button(mut v, "sess_day_${d}", "${d}", ui.kit.ButtonStyle { kind, size: .Sm }, .Dark, .SelectDay(d))
+                    }
+                })
+            }
+        })
+
+        // 15-Min Fingertip-Saver Mode toggle.
+        v.row("sess_ft_row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }, |mut v| {
+            ui.kit.switch(mut v, "sess_ft_switch", "15-Min Fingertip-Saver Mode (2 + 4 + 7 + 2)", s.fingertip_saver_15m, .ToggleFingertipMode, .Dark)
+            let mode_txt = if s.fingertip_saver_15m {
+                "ACTIVE: short 15-minute hand-friendly plan"
+            } else {
+                "Standard 30-minute daily session"
+            }
+            v.text("sess_ft_note", mode_txt, dim_st)
+        })
+
+        // Clickable session block strip.
+        v.col("sess_strip_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }, |mut v| {
+            v.text("sess_strip_hdr", "Today's Session Blocks", amber_st)
+            v.row("sess_strip_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
+                for i in 0..blocks.len() {
+                    let kind: ui.kit.ButtonKind = if i == bi { .Primary } else { .Secondary }
+                    let lbl = "${blocks[i].minutes}m ${blocks[i].name}"
+                    ui.kit.button(mut v, "sess_block_${i}", lbl, ui.kit.ButtonStyle { kind, size: .Sm }, .Dark, .SelectBlock(i))
+                    if i + 1 < blocks.len() {
+                        v.text("sess_block_arrow_${i}", "→", dim_st)
+                    }
+                }
+            })
+            if blocks.len() > 0 {
+                v.text("sess_block_focus", "Active block: ${blocks[bi].name} (${blocks[bi].minutes} min) — ${blocks[bi].purpose}", dim_st)
+            }
+        })
+
+        // Today's DailyLesson card.
+        if has_lesson {
+            let lesson_title = "${s.lessons[li].title}"
+            let lesson_sub = "Day ${s.lessons[li].day} · Week ${s.lessons[li].week} · ${bc_strum_level_name(s.lessons[li].strum_level)} · Target ${s.lessons[li].target_bpm} BPM"
+            ui.kit.card_titled(mut v, "sess_lesson_card", lesson_title, lesson_sub, .Elevated, .Dark, |mut v| {
+                v.text("sess_lesson_theory", "Theory: ${s.lessons[li].theory_focus}", body_st)
+                v.text("sess_lesson_drill", "Drill: ${s.lessons[li].drill_focus}", body_st)
+                v.text("sess_lesson_song", "Song Lab: ${s.lessons[li].song_lab_focus}", body_st)
+                v.text("sess_lesson_exit", "Exit check: ${s.lessons[li].exit_check}", body_st)
+                v.row("sess_lesson_badges", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                    if s.lessons[li].is_take_day {
+                        ui.kit.badge(mut v, "sess_take_day", "★ TAKE DAY — record & save today's take", .Accent, .Dark)
+                    }
+                    let new_chords = bc_joined(s.lessons[li].chords_introduced)
+                    ui.kit.badge(mut v, "sess_new_chords", "Chords introduced: ${new_chords}", .Neutral, .Dark)
+                })
+            })
+        }
+
+        // Rotating posture reminder from the 8-point posture checklist.
+        let tips = fretcoach.music.posture_checklist()
+        if tips.len() > 0 {
+            let tip_ix = (s.current_day.to_u64() + s.active_block) % tips.len()
+            ui.kit.callout(mut v, "sess_posture", .Info, "Posture Reminder", tips[tip_ix], .Dark)
+        }
+
+        // Active Month-1 chord selector + live chord diagram.
+        if has_grips {
+            v.col("sess_chord_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: card_st }, |mut v| {
+                v.row("sess_chord_hdr_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween }, |mut v| {
+                    v.text("sess_chord_hdr", "Month-1 Open Chord Selector", amber_st)
+                    ui.kit.badge(mut v, "sess_chord_active_badge", "Active: ${s.grips[ci].chord.label()}", .Accent, .Dark)
+                })
+                v.row("sess_chord_row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }, |mut v| {
+                    v.col("sess_chord_left", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, |mut v| {
+                        v.row("sess_chord_btns", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
+                            for i in 0..s.grips.len() {
+                                let kind: ui.kit.ButtonKind = if i == ci { .Primary } else { .Secondary }
+                                ui.kit.button(mut v, "sess_ch_${i}", s.grips[i].chord.label(), ui.kit.ButtonStyle { kind, size: .Sm }, .Dark, .StrumChord(i))
+                            }
+                        })
+                        v.text("sess_ch_meta", "Week introduced: ${s.grips[ci].week_introduced} · Start string: ${s.grips[ci].start_string} · ${lesson_level_txt}", dim_st)
+                        v.text("sess_ch_anchor", "Anchor tip: ${s.grips[ci].anchor_hint}", body_st)
+                    })
+                    v.col("sess_chord_fig", ui.Box { w: .Fixed(162.0), h: .Hug, align: .Center }, |mut v| {
+                        draw_chord_diagram(mut v, "sess_chord_diagram", s.grips[ci])
+                    })
+                })
+            })
+        }
+
+        // One-Minute Changes (OMC) counter.
+        v.col("sess_omc_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }, |mut v| {
+            v.row("sess_omc_hdr_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween }, |mut v| {
+                v.text("sess_omc_title", "One-Minute Changes (OMC)", amber_st)
+                let omc_tone: ui.kit.BadgeTone = if s.omc_running { .Ok } else { .Neutral }
+                ui.kit.badge(mut v, "sess_omc_state", if s.omc_running { "RUNNING" } else { "IDLE" }, omc_tone, .Dark)
+            })
+            let per_min = fretcoach.coach.omc_per_minute(s.omc.switches, s.omc.elapsed_ms)
+            let grade = fretcoach.coach.omc_grade(per_min)
+            let grade_txt = grade.label()
+            v.text("sess_omc_stats", "Switches: ${s.omc.switches} · Attempts: ${s.omc.attempts} · ${s.omc_seconds_left}s left · ${per_min}/min (${grade_txt})", body_st)
+            v.text("sess_omc_best", "Personal best: ${s.omc.personal_best} switches · Elapsed ${s.omc.elapsed_ms} ms", dim_st)
+            let gone: u64 = if s.omc_seconds_left > 60 { 0 } else { 60 - s.omc_seconds_left }
+            let omc_frac: f32 = gone.to_f32() / 60.0
+            v.row("sess_omc_bar_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }, |mut v| {
+                ui.kit.progress_bar(mut v, "sess_omc_bar", omc_frac, 280.0, .Dark)
+                v.text("sess_omc_bar_lbl", "60-second stopwatch", dim_st)
+            })
+            v.row("sess_omc_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                let start_kind: ui.kit.ButtonKind = if s.omc_running { .Secondary } else { .Primary }
+                ui.kit.button(mut v, "sess_omc_start", "Start 60s OMC", ui.kit.ButtonStyle { kind: start_kind, size: .Sm }, .Dark, .OmcStart)
+                ui.kit.button(mut v, "sess_omc_tap", "Tap Change (+1)", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, .Dark, .OmcTapChange)
+            })
+        })
+
+        // Plain-English coach note.
+        if s.coach_note != "" {
+            ui.kit.callout(mut v, "sess_coach_note", .Ok, "Coach Note", s.coach_note, .Dark)
+        }
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Tab 2: Tuner — Live Acoustic-Electric Fender Setup & Tuner
+// ---------------------------------------------------------------------------
+
+priv fn render_tuner_tab(s: AppState, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let amber = ui.Color.srgb(251, 191, 36, 1.0)
+    let card_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(24, 27, 36, 1.0))
+        radius: 12.0
+        pad: ui.Insets.all(14.0)
+    })
+    let amber_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(amber) })
+    let big_st = v.style(ui.Style { font: ui.Font.sized(28.0, ui.FACE_BOLD), color: .Some(amber) })
+    let body_st = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(228, 228, 231, 1.0)) })
+    let dim_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(t.muted) })
+
+    let st = s.tuner.status
+    let has_pitch = st.has_pitch
+    let in_tune = st.in_tune
+    let cents_neg = st.cents < 0.0
+    let str_txt = string_label(st.string_idx)
+    let hz_txt = "${st.hz.to_u64()} Hz"
+    let cents_txt = "${st.cents.to_i64()} cents"
+    let clarity_pct = (st.clarity * 100.0).to_u64()
+    let rms_pct = (st.rms * 100.0).to_u64()
+    let level_raw: f32 = st.rms * 6.0
+    let level: f32 = if level_raw > 1.0 { 1.0 } else { level_raw }
+    let tune_tone: ui.kit.BadgeTone = if !has_pitch {
+        .Neutral
+    } else if in_tune {
+        .Ok
+    } else {
+        .Warn
+    }
+    let tune_badge = if !has_pitch {
+        "LISTENING..."
+    } else if in_tune {
+        "IN TUNE"
+    } else if cents_neg {
+        "FLAT"
+    } else {
+        "SHARP"
+    }
+    let idle_line = "Pluck one open string on your Fender (Capo: ${s.capo}) — listening for a clean pitch..."
+    let detail_line = "Clarity ${clarity_pct}% · Capo ${s.capo} shifts every target pitch up ${s.capo} semitone(s)"
+    let capo_note = if s.capo == 0 {
+        "No capo — standard tuning E A D G B e"
+    } else {
+        "Capo ${s.capo} — reference strings and tuning targets are transposed"
+    }
+    let mic_tone: ui.kit.BadgeTone = if s.audio_in_ok { .Ok } else { .Warn }
+    let mic_badge = "Mic: ${bc_auth_text(s.mic_auth)}"
+    let dev_empty = "No input devices reported yet. Plug in your Fender 1/4-inch USB interface or use the Mac microphone."
+    let has_devs = s.input_devices.len() > 0
+    let sel_dev = s.selected_device.to_u64()
+    let out_line = if s.audio_out_ok { "Audio output: connected" } else { "Audio output: not started" }
+
+    v.scroll("tuner_scroll", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }, |mut v| {
+        // Live pitch readout card.
+        v.col("tuner_pitch_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: card_st }, |mut v| {
+            v.row("tuner_pitch_hdr", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween }, |mut v| {
+                v.text("tuner_pitch_title", "Live Acoustic-Electric Fender Tuner", amber_st)
+                ui.kit.badge(mut v, "tuner_pitch_badge", tune_badge, tune_tone, .Dark)
+            })
+            if has_pitch {
+                v.row("tuner_readout_row", ui.Box { w: .Fill, h: .Hug, gap: 18.0, align: .Center }, |mut v| {
+                    v.text("tuner_str_txt", str_txt, big_st)
+                    v.text("tuner_hz_txt", hz_txt, big_st)
+                    v.text("tuner_cents_txt", cents_txt, big_st)
+                })
+                v.text("tuner_detail", detail_line, dim_st)
+            } else {
+                v.text("tuner_idle", idle_line, body_st)
+            }
+            v.row("tuner_rms_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }, |mut v| {
+                v.text("tuner_rms_lbl", "Input Level (RMS ${rms_pct}%)", dim_st)
+                ui.kit.progress_bar(mut v, "tuner_rms_bar", level, 280.0, .Dark)
+            })
+        })
+
+        // Capo 0..7 selector.
+        v.col("tuner_capo_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }, |mut v| {
+            v.text("tuner_capo_hdr", "Capo Fret (0–7)", amber_st)
+            v.row("tuner_capo_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
+                for c in 0..=7u8 {
+                    let kind: ui.kit.ButtonKind = if c == s.capo { .Primary } else { .Secondary }
+                    ui.kit.button(mut v, "tuner_capo_${c}", "${c}", ui.kit.ButtonStyle { kind, size: .Sm }, .Dark, .SetCapo(c))
+                }
+                v.text("tuner_capo_note", capo_note, dim_st)
+            })
+        })
+
+        // Audio input device picker (Mac mic / Fender 1/4" USB interface).
+        v.col("tuner_dev_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }, |mut v| {
+            v.row("tuner_dev_hdr", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween }, |mut v| {
+                v.text("tuner_dev_title", "Audio Input Device Picker", amber_st)
+                ui.kit.badge(mut v, "tuner_mic_badge", mic_badge, mic_tone, .Dark)
+            })
+            if !has_devs {
+                v.text("tuner_dev_empty", dev_empty, dim_st)
+            }
+            for i in 0..s.input_devices.len() {
+                let kind: ui.kit.ButtonKind = if i == sel_dev { .Primary } else { .Secondary }
+                let lbl = "${i + 1}. ${s.input_devices[i]}"
+                ui.kit.button(mut v, "tuner_dev_${i}", lbl, ui.kit.ButtonStyle { kind, size: .Sm, fill: true }, .Dark, .SelectInputDevice(i.to_u32()))
+            }
+            if has_devs && sel_dev < s.input_devices.len() {
+                v.text("tuner_dev_sel", "Selected input: ${s.input_devices[sel_dev]}", dim_st)
+            }
+        })
+
+        // Reference strings + String Roll-Call.
+        v.row("tuner_lower_row", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }, |mut v| {
+            v.col("tuner_ref_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }, |mut v| {
+                v.text("tuner_ref_title", "Karplus-Strong Reference Strings", amber_st)
+                v.row("tuner_ref_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
+                    for i in 0..6u64 {
+                        ui.kit.button(mut v, "tuner_pluck_${i}", bc_ref_string(i), ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, .Dark, .PluckString(i))
+                    }
+                })
+                v.text("tuner_ref_note", "Click any string to hear Blood's physical Karplus-Strong model at Capo ${s.capo}.", dim_st)
+                v.text("tuner_out_stat", out_line, dim_st)
+            })
+            v.col("tuner_roll_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }, |mut v| {
+                v.text("tuner_roll_title", "String Roll-Call", amber_st)
+                v.row("tuner_roll_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
+                    for i in 0..6u64 {
+                        let kind: ui.kit.ButtonKind = if i == s.roll_call_string { .Primary } else { .Secondary }
+                        ui.kit.button(mut v, "tuner_roll_${i}", bc_ref_string(i), ui.kit.ButtonStyle { kind, size: .Sm }, .Dark, .RunRollCall(i))
+                    }
+                })
+                ui.kit.callout(mut v, "tuner_roll_msg", .Info, "Roll-Call Result", s.roll_call_msg, .Dark)
+            })
+        })
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Tab 3: Song Lab — Demo Songs, Capo Arranger, Practice Modes & Chord Detection
+// ---------------------------------------------------------------------------
+
+priv fn render_songlab_tab(s: AppState, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let amber = ui.Color.srgb(251, 191, 36, 1.0)
+    let card_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(24, 27, 36, 1.0))
+        radius: 12.0
+        pad: ui.Insets.all(14.0)
+    })
+    let amber_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(amber) })
+    let body_st = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(228, 228, 231, 1.0)) })
+    let dim_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(t.muted) })
+
+    let song_idx = if s.demo_song_idx < 4 { s.demo_song_idx } else { 0 }
+    let (title, orig, chords) = bc_demo_song(song_idx)
+    let arr = fretcoach.music.arrange_month1(chords.view_of(), 7)
+    let ci = bc_grip_index(s)
+    let has_grips = s.grips.len() > 0
+    let song_line = "${title} (Original: ${orig})"
+    let capo_badge = "Capo ${arr.capo}"
+    let shape_badge = "Shape key: ${arr.shape_key.name()}"
+    let sound_badge = "Sounding key: ${arr.sounding_key.name()}"
+    let cost_line = "Unplayable: ${arr.unplayable_count} · Substitutions: ${arr.substitution_count} · Cost: ${arr.cost}"
+    let is_tempo = s.practice.mode is .TempoMode
+    let mode_note = if is_tempo {
+        "TEMPO MODE: every loop is graded; 2 clean loops raise the tempo, 2 rough loops lower it."
+    } else {
+        "WAIT MODE: holds on each chord until matched; 3 clean reps promote you to Tempo Mode."
+    }
+    let cur_bpm = s.practice.current_bpm()
+    let stats1 = "Tempo ${s.practice.config.tempo_pct}% · Target ${s.practice.config.target_bpm} BPM · Playing at ${cur_bpm} BPM"
+    let stats2 = "Bars ${s.practice.config.start_bar}–${s.practice.config.end_bar} · Position ${s.practice.position}/${s.practice.config.bar_count()} · Clean reps ${s.practice.clean_reps}/3"
+    let stats3 = "Loops ${s.practice.loops_completed} · Last clean ${s.practice.last_clean_pct.to_u64()}% · Best ${s.practice.best_clean_pct.to_u64()}% · Reps ${s.practice.total_matched}/${s.practice.total_reps}"
+    let metro_lbl = "Metronome ${s.metronome_bpm} BPM · beat ${s.beat_counter}"
+    let score_pct = if s.last_chord_score < 0.0 { 0 } else { (s.last_chord_score * 100.0).to_u64() }
+    let detect_tone: ui.kit.FeedbackTone = if s.last_chord_match { .Ok } else { .Info }
+    let detect_badge = if s.last_chord_match { "MATCH" } else { "LISTENING" }
+    let detect_title = "Live Chord Detection — ${detect_badge}"
+    let expected_lbl = if has_grips { s.grips[ci].chord.label() } else { "—" }
+    let detect_msg = "Heard: ${s.last_chord_label} · Score ${score_pct}% · Expected: ${expected_lbl}"
+
+    v.scroll("songlab_scroll", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }, |mut v| {
+        // Demo song picker.
+        v.col("sl_pick_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }, |mut v| {
+            v.text("sl_pick_hdr", "Demo Songs — Live Capo Arranger", amber_st)
+            v.row("sl_pick_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                let names: [str; 4] = ["Let It Be", "Stand By Me", "Three Little Birds", "F Minor Pop"]
+                for i in 0..4u64 {
+                    let kind: ui.kit.ButtonKind = if i == song_idx { .Primary } else { .Secondary }
+                    ui.kit.button(mut v, "sl_song_${i}", names[i], ui.kit.ButtonStyle { kind, size: .Sm }, .Dark, .PickDemoSong(i))
+                }
+            })
+        })
+
+        // Live arrangement card: shapes, capo, sounding chords and Nashville numbers.
+        v.col("sl_arr_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }, |mut v| {
+            v.text("sl_arr_title", song_line, amber_st)
+            v.row("sl_arr_keys", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                ui.kit.badge(mut v, "sl_badge_capo", capo_badge, .Accent, .Dark)
+                ui.kit.badge(mut v, "sl_badge_shape", shape_badge, .Neutral, .Dark)
+                ui.kit.badge(mut v, "sl_badge_sound", sound_badge, .Neutral, .Dark)
+            })
+            for i in 0..arr.chords.len() {
+                let shape_lbl = arr.chords[i].shape.label()
+                let sound_lbl = arr.chords[i].sounding.label()
+                let nns = fretcoach.music.nashville_number(arr.chords[i].sounding, arr.shape_key)
+                let sub_txt = if arr.chords[i].substituted { " (substituted)" } else { "" }
+                let line = "Shape ${shape_lbl} → Sounding ${sound_lbl} · Nashville ${nns}${sub_txt}"
+                v.text("sl_arr_line_${i}", line, body_st)
+            }
+            v.text("sl_arr_cost", cost_line, dim_st)
+        })
+
+        // Wait Mode / Tempo Mode + tempo controls + metronome.
+        v.col("sl_practice_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }, |mut v| {
+            v.text("sl_practice_hdr", "Wait Mode / Tempo Mode Practice", amber_st)
+            v.row("sl_mode_row", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }, |mut v| {
+                ui.kit.switch(mut v, "sl_mode_switch", "Tempo Mode (off = Wait Mode)", is_tempo, .TogglePracticeMode, .Dark)
+                ui.kit.button(mut v, "sl_tempo_dn", "Tempo -5%", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, .Dark, .AdjustTempo(-5))
+                ui.kit.button(mut v, "sl_tempo_up", "Tempo +5%", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, .Dark, .AdjustTempo(5))
+                ui.kit.switch(mut v, "sl_metro_switch", metro_lbl, s.metronome_on, .ToggleMetronome, .Dark)
+            })
+            v.text("sl_mode_note", mode_note, body_st)
+            v.text("sl_stats1", stats1, body_st)
+            v.text("sl_stats2", stats2, dim_st)
+            v.text("sl_stats3", stats3, dim_st)
+        })
+
+        // Live Karplus-Strong chord strummer + detection readout + active chord diagram.
+        if has_grips {
+            v.row("sl_lower_row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }, |mut v| {
+                v.col("sl_strum_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: card_st }, |mut v| {
+                    v.text("sl_strum_hdr", "Live Karplus-Strong Chord Strummer", amber_st)
+                    v.row("sl_strum_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
+                        for i in 0..s.grips.len() {
+                            let kind: ui.kit.ButtonKind = if i == ci { .Primary } else { .Secondary }
+                            ui.kit.button(mut v, "sl_strum_${i}", s.grips[i].chord.label(), ui.kit.ButtonStyle { kind, size: .Sm }, .Dark, .StrumChord(i))
+                        }
+                    })
+                    ui.kit.callout(mut v, "sl_detect", detect_tone, detect_title, detect_msg, .Dark)
+                    v.text("sl_anchor_hint", "Anchor tip: ${s.grips[ci].anchor_hint}", dim_st)
+                })
+                v.col("sl_diagram_card", ui.Box { w: .Fixed(180.0), h: .Hug, gap: 4.0, align: .Center, style: card_st }, |mut v| {
+                    v.text("sl_diagram_title", "Active: ${s.grips[ci].chord.label()}", amber_st)
+                    draw_chord_diagram(mut v, "sl_chord_diagram", s.grips[ci])
+                    v.text("sl_diagram_meta", "Start string ${s.grips[ci].start_string} · Week ${s.grips[ci].week_introduced}", dim_st)
+                })
+            })
+        }
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Tab 4: Webcam — Live Webcam, Fretboard Overlay & LM Studio Coach
+// ---------------------------------------------------------------------------
+
+priv fn render_webcam_tab(s: AppState, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let amber = ui.Color.srgb(251, 191, 36, 1.0)
+    let card_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(24, 27, 36, 1.0))
+        radius: 12.0
+        pad: ui.Insets.all(14.0)
+    })
+    let cam_box_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(8, 9, 12, 1.0))
+        radius: 10.0
+    })
+    let amber_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(amber) })
+    let dim_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(t.muted) })
+
+    let has_cam_img = !s.cam_img.is_none() && s.cam_w > 0 && s.cam_h > 0
+    let placeholder_txt = if s.cam_on { "Waiting for camera frames..." } else { "Camera paused" }
+    let calib_txt = if s.calib_ready { "Calibration ready" } else { "Calibration not set" }
+    let cam_meta = "Frame #${s.cam_seq} · ${s.cam_w}x${s.cam_h} RGBA8 · ${calib_txt}"
+    let cam_btn = if s.cam_on { "Pause Cam" } else { "Start Cam" }
+    let cam_tone: ui.kit.BadgeTone = if s.cam_running { .Ok } else { .Neutral }
+    let cam_auth_txt = "Cam: ${bc_auth_text(s.cam_auth)}"
+    let strum_tone: ui.kit.BadgeTone = match s.last_strum_dir {
+        .Down => .Ok
+        .Up => .Accent
+        .None => .Neutral
+    }
+    let strum_txt = "Strum: ${bc_strum_dir_name(s.last_strum_dir)}"
+    let lh_txt = if s.left_hand.present { "tracked" } else { "not detected" }
+    let rh_txt = if s.right_hand.present { "tracked" } else { "not detected" }
+    let ort_txt = if s.ort_available { "ready" } else { "unavailable" }
+    let track_meta = "Left hand: ${lh_txt} · Right hand: ${rh_txt} · ORT hand tracking: ${ort_txt}"
+    let lm_tone: ui.kit.BadgeTone = if s.lm_studio_online { .Ok } else { .Warn }
+    let lm_badge = if s.lm_studio_online {
+        "LM Studio: Online"
+    } else {
+        "LM Studio: Offline (offline tips active)"
+    }
+    let lm_hint = "Tap Check My Form for a blind hand snapshot review, or pick a quick theory question below."
+    let check_kind: ui.kit.ButtonKind = if s.lm_studio_online { .Primary } else { .Secondary }
+
+    v.row("webcam_body", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }, |mut v| {
+        // Left column: live webcam preview with fretboard overlay + camera controls.
+        v.scroll("webcam_left", ui.Box { w: .Fixed(500.0), h: .Fill, gap: 10.0 }, |mut v| {
+            v.col("cam_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }, |mut v| {
+                v.text("cam_hdr", "Live Webcam + Fretboard Overlay", amber_st)
+                v.col("cam_frame", ui.Box { w: .Fixed(460.0), h: .Fixed(345.0), style: cam_box_st }, |mut v| {
+                    v.stack("cam_stack", ui.Box { w: .Fixed(460.0), h: .Fixed(345.0) }, |mut v| {
+                        if has_cam_img {
+                            v.image("cam_view", ui.Size { w: 460.0, h: 345.0 }, s.cam_img)
+                        } else {
+                            v.col("cam_placeholder", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }, |mut v| {
+                                v.text("cam_placeholder_txt", placeholder_txt, dim_st)
+                            })
+                        }
+                        draw_fretboard_overlay(mut v, "cam_overlay", s)
+                    })
+                })
+                v.text("cam_meta", cam_meta, dim_st)
+                v.row("cam_ctrl_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                    ui.kit.button(mut v, "cam_toggle", cam_btn, ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, .Dark, .ToggleCam)
+                    ui.kit.button(mut v, "cam_calib_reset", "Reset Calibration", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, .Dark, .CalibReset)
+                    ui.kit.button(mut v, "cam_calib_default", "Default Calibration", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, .Dark, .CalibPresetDefault)
+                })
+                v.row("cam_status_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+                    ui.kit.badge(mut v, "cam_auth_badge", cam_auth_txt, cam_tone, .Dark)
+                    ui.kit.badge(mut v, "cam_strum_badge", strum_txt, strum_tone, .Dark)
+                    v.text("cam_track_meta", track_meta, dim_st)
+                })
+            })
+        })
+
+        // Right column: LM Studio coach panel.
+        v.scroll("webcam_right", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }, |mut v| {
+            v.col("lm_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: card_st }, |mut v| {
+                v.row("lm_hdr_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween }, |mut v| {
+                    v.text("lm_hdr", "LM Studio Coach", amber_st)
+                    ui.kit.badge(mut v, "lm_status_badge", lm_badge, lm_tone, .Dark)
+                })
+                v.text("lm_hint", lm_hint, dim_st)
+                ui.kit.button(mut v, "lm_check_form", "Check My Form (LM Studio)", ui.kit.ButtonStyle { kind: check_kind, size: .Md }, .Dark, .CheckFormNow)
+                ui.kit.callout(mut v, "lm_form_note", .Info, "Form Check Feedback", s.form_check_note, .Dark)
+                v.text("lm_qa_hdr", "Quick Theory Q&A", amber_st)
+                let qa_labels: [str; 4] = [
+                    "Why is a capo a movable nut?",
+                    "How do I stop buzzing on the C chord?",
+                    "What is a 1-5-6-4 progression?",
+                    "How do I count the D DU UDU strum?",
+                ]
+                for i in 0..4u64 {
+                    ui.kit.button(mut v, "lm_qa_${i}", qa_labels[i], ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, fill: true }, .Dark, .AskTheoryPreset(i))
+                }
+                ui.kit.callout(mut v, "lm_coach_note", .Ok, "Coach Note", s.coach_note, .Dark)
+            })
+        })
+    })
+}

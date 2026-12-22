@@ -1,0 +1,529 @@
+namespace fretcoach.app
+
+// ---------------------------------------------------------------------------
+// Blister Coach live engine: hardware bootstrap + complete message/tick loop.
+// Every hardware, DSP and coach dependency arrives through Blood `needs` /
+// `provide` layers, so `blood test` runs the whole engine with zero hardware
+// (`GuitarInput.SyntheticA2`, `GuitarOutput.Null`, `Webcam.Mock`,
+// `HandTracker.Mock`, `LocalCoach.Offline`).
+// ---------------------------------------------------------------------------
+
+/// 0-based open-string slot -> plain-English string name ("String 5 (A)").
+priv fn rollcall_string_label(idx: u64) -> str {
+    match idx {
+        0 => "String 6 (Low E)"
+        1 => "String 5 (A)"
+        2 => "String 4 (D)"
+        3 => "String 3 (G)"
+        4 => "String 2 (B)"
+        _ => "String 1 (High e)"
+    }
+}
+
+/// ChordPro source for the four built-in Song Lab demo tunes.
+priv fn demo_chordpro(idx: u64) -> str {
+    match idx {
+        0 => "{title: Let It Be}\n{artist: The Beatles}\n{key: C}\n[C]When I find my[G]self in times of[Am]trouble,[F]Mother Mary comes to me\n"
+        1 => "{title: Stand By Me}\n{artist: Ben E. King}\n{key: A}\n[A]When the night has[F#m]come and the[D]land is[E]dark\n"
+        2 => "{title: Three Little Birds}\n{artist: Bob Marley}\n{key: A}\n[A]Don't worry about a[D]thing, every little[E]thing is gonna be all right\n"
+        _ => "{title: F Minor Pop}\n{key: Fm}\n[Fm]One[Db]step[Ab]closer[Eb]to you\n"
+    }
+}
+
+priv fn format_capo_shapes(arr: fretcoach.music.CapoArrangement) -> str {
+    let out: str = ""
+    for i in 0..arr.chords.len() {
+        if i > 0 { out.push(" – ") }
+        out.push(arr.chords[i].shape.label())
+    }
+    out
+}
+
+/// Beginner-friendly theory preset questions for `AskTheoryPreset(idx)`.
+priv fn theory_preset_question(idx: u64) -> str {
+    match idx % 6u64 {
+        0 => "Why does my C chord buzz?"
+        1 => "How does a capo change the key?"
+        2 => "How do I keep my strumming wrist loose on D DU UDU?"
+        3 => "How do I count One-Minute Changes (OMC)?"
+        4 => "What is the difference between a major and a minor chord?"
+        _ => "How do I tune my guitar in standard tuning?"
+    }
+}
+
+/// Merges a whole-window roll-call reading with a newest-chunk reading when the whole rolling
+/// window has no YIN pitch lock (e.g. a chunk boundary seam): pitch and cents come from the
+/// contiguous newest chunk, while sustain, spectral flatness and RMS come from the whole window.
+priv fn combine_rollcall(full_res: fretcoach.dsp.RollCallResult, tail_res: fretcoach.dsp.RollCallResult) -> fretcoach.dsp.RollCallResult {
+    if full_res.measured_hz > 0.0 || tail_res.measured_hz <= 0.0 {
+        return full_res
+    }
+    let has_pitch: bool = tail_res.clarity >= fretcoach.dsp.ROLLCALL_MIN_CLARITY
+    let sustain_ok: bool = full_res.sustain_ratio >= fretcoach.dsp.ROLLCALL_MIN_SUSTAIN
+    let not_buzzy: bool = full_res.flatness <= fretcoach.dsp.ROLLCALL_MAX_FLATNESS
+    let status: fretcoach.dsp.RollCallStatus = if has_pitch {
+        if tail_res.cents_error.abs() > fretcoach.dsp.ROLLCALL_MAX_CENTS {
+            .WrongPitch
+        } else if !sustain_ok || !not_buzzy {
+            .Muted
+        } else {
+            .Clean
+        }
+    } else if !sustain_ok || !not_buzzy {
+        .Muted
+    } else {
+        .WrongPitch
+    }
+    let cents: f32 = if has_pitch { tail_res.cents_error } else { 0.0 }
+    fretcoach.dsp.RollCallResult {
+        status
+        measured_hz: tail_res.measured_hz
+        clarity: tail_res.clarity
+        rms: full_res.rms
+        cents_error: cents
+        sustain_ratio: full_res.sustain_ratio
+        flatness: full_res.flatness
+    }
+}
+
+/// Plain-English summary of a finished One-Minute Changes attempt.
+priv fn omc_summary(res: fretcoach.coach.OmcResult) -> str {
+    let grade: str = match res.grade {
+        .Stretch => "STRETCH! You beat the 60/min stretch goal!"
+        .Pass => "PASS! You cleared the 30/min pass goal (stretch is 60/min)."
+        .Building => "Building — pass is 30/min, stretch is 60/min. Keep both hands moving!"
+    }
+    let best: str = if res.is_personal_best { " New personal best!" } else { "" }
+    "OMC done: ${res.switches} clean changes in 60s = ${res.per_minute}/min — ${grade}${best}"
+}
+
+/// Populates privacy auth, ONNX Runtime availability, CoreAudio input devices, and starts
+/// the 48 kHz audio input/output streams plus the webcam when `s.cam_on`.
+pub fn init_app_hardware(mut s: AppState) needs {
+    fretcoach.mac_av.GuitarInput,
+    fretcoach.mac_av.GuitarOutput,
+    fretcoach.mac_av.Webcam,
+    fretcoach.mac_av.HandTracker,
+} {
+    s.mic_auth = fretcoach.mac_av.GuitarInput.auth_status()
+    s.cam_auth = fretcoach.mac_av.Webcam.auth_status()
+    s.ort_available = fretcoach.mac_av.HandTracker.is_available()
+
+    // Enumerate CoreAudio input devices (built-in mic, USB interface, ...).
+    let devices: Vec<str> = []
+    let count: u32 = fretcoach.mac_av.GuitarInput.device_count()
+    for i in 0..count {
+        let name: str = fretcoach.mac_av.GuitarInput.device_name(i)
+        if name.len() > 0u64 {
+            devices.push(name)
+        }
+    }
+    s.input_devices = move devices
+
+    let dev_n: u32 = s.input_devices.len().to_u32()
+    if dev_n > 0u32 {
+        if s.selected_device >= dev_n {
+            s.selected_device = 0u32
+        }
+        let _ = fretcoach.mac_av.GuitarInput.select_device(s.selected_device)
+    }
+
+    s.audio_in_ok = fretcoach.mac_av.GuitarInput.start(48000u32) == 0
+    s.audio_out_ok = fretcoach.mac_av.GuitarOutput.start(48000u32) == 0
+    if s.cam_on {
+        s.cam_running = fretcoach.mac_av.Webcam.start() == 0
+    } else {
+        s.cam_running = false
+    }
+
+    if !s.audio_in_ok && !s.audio_out_ok {
+        s.status_line = "Audio unavailable — check macOS Microphone permission and your output device."
+    } else if !s.audio_in_ok {
+        s.status_line = "Mic unavailable — check macOS Microphone permission (System Settings > Privacy & Security)."
+    } else if !s.audio_out_ok {
+        s.status_line = "Audio output unavailable — check your speakers or headphones."
+    } else if !s.cam_running && s.cam_on {
+        s.status_line = "Webcam unavailable — check macOS Camera permission; audio is ready."
+    }
+}
+
+/// Routes every `Msg` through the live engine: timer tick (tuner, onset + chord detection,
+/// metronome, OMC stopwatch, synth pump, hand tracking + strum detection) and every UI action.
+pub fn handle_app_msg(
+    mut s: AppState,
+    move msg: Msg,
+    mut cmds: ui.Cmds<Msg>,
+) needs {
+    fretcoach.mac_av.GuitarInput,
+    fretcoach.mac_av.GuitarOutput,
+    fretcoach.mac_av.Webcam,
+    fretcoach.mac_av.HandTracker,
+    fretcoach.coach.LocalCoach,
+} {
+    match msg {
+        .Tick => {
+            s.elapsed_ticks += 1u64
+            s.mic_auth = fretcoach.mac_av.GuitarInput.auth_status()
+            s.cam_auth = fretcoach.mac_av.Webcam.auth_status()
+
+            // --- Live audio in: tuner -> onset detector -> chord recognizer ---
+            if s.audio_in_ok {
+                let st = s.tuner.poll()
+                // The newest 2048 samples of the rolling tuner window are the latest audio chunk.
+                let events = s.onset.push(s.tuner.window.view_of()[2048..4096])
+                let onset_fired: bool = !events.is_empty()
+                let has_signal: bool = st.rms > 0.025
+
+                if onset_fired || has_signal {
+                    if s.grips.len() >= 8u64 {
+                        let candidates: [fretcoach.music.Chord; 8] = [
+                            s.grips[0].chord,
+                            s.grips[1].chord,
+                            s.grips[2].chord,
+                            s.grips[3].chord,
+                            s.grips[4].chord,
+                            s.grips[5].chord,
+                            s.grips[6].chord,
+                            s.grips[7].chord,
+                        ]
+                        let exp_idx: u64 = if s.active_chord < s.grips.len() { s.active_chord } else { 0u64 }
+                        let expected: fretcoach.music.Chord = s.grips[exp_idx].chord
+                        let verdict = fretcoach.dsp.score_chord_candidates(
+                            s.tuner.window.view_of(),
+                            48000u32,
+                            candidates,
+                            expected,
+                        )
+                        s.last_chord_label = verdict.matched_chord.label()
+                        s.last_chord_score = verdict.best_score
+                        s.last_chord_match = verdict.is_match
+                        if s.practice.mode is .WaitMode {
+                            s.practice.step_wait_chord(verdict.is_match)
+                        }
+                    }
+                }
+            }
+
+            // --- Metronome: subtle high/low Karplus-Strong click on beat boundaries (30 ticks/s) ---
+            if s.metronome_on {
+                let bpm: u64 = std.num.clamp(s.metronome_bpm, 40u64, 140u64)
+                let ticks_per_beat: u64 = 1800u64 / bpm
+                s.beat_counter += 1u64
+                if s.beat_counter >= ticks_per_beat {
+                    s.beat_counter = 0u64
+                    let beat_num: u64 = ((s.elapsed_ticks - 1u64) / ticks_per_beat) % 4u64
+                    let click_hz: f32 = if beat_num == 0u64 { 1318.5 } else { 880.0 }
+                    s.synth.seed += 31u64
+                    let click_seed: u64 = s.synth.seed
+                    s.synth.voices[5].trigger(click_hz, 0.22, 0.0, 0.45, 0.12, 0.85, 0.02, click_seed)
+                }
+            }
+
+            // --- One-Minute Changes stopwatch: 60 one-second steps (~30 ticks each) ---
+            if s.omc_running {
+                if s.elapsed_ticks % 30u64 == 0u64 {
+                    s.omc.tick(1000u64)
+                    if s.omc_seconds_left > 0u64 {
+                        s.omc_seconds_left -= 1u64
+                    }
+                    if s.omc_seconds_left == 0u64 {
+                        let res = s.omc.finish()
+                        s.omc_running = false
+                        s.omc_seconds_left = 60u64
+                        s.status_line = omc_summary(res)
+                    } else {
+                        s.status_line = "OMC: ${s.omc.switches} clean changes · ${s.omc_seconds_left}s left"
+                    }
+                }
+            }
+
+            // --- Live audio out: render buffered Karplus-Strong audio ---
+            if s.audio_out_ok {
+                s.synth.pump_output()
+            }
+
+            // --- Webcam hand tracking + strum direction ---
+            if s.cam_running && s.cam_w > 0u32 && s.cam_h > 0u32 && s.ort_available {
+                let w: u32 = s.cam_w
+                let h: u32 = s.cam_h
+                let need: u64 = w.to_u64() * h.to_u64() * 4u64
+                if need > 0u64 && need <= s.cam_buf.len() {
+                    let (left, right) = fretcoach.mac_av.HandTracker.detect_hands(
+                        s.cam_buf.view_of()[0..need],
+                        w,
+                        h,
+                    )
+                    s.left_hand = left
+                    s.right_hand = right
+                    let dt: f32 = 1.0 / 30.0
+                    let _ = s.strum_tracker.update_pose(right, dt)
+                    s.last_strum_dir = s.strum_tracker.last
+                }
+            }
+        }
+
+        .SelectTab(tab) => {
+            s.active_tab = tab
+            let tab_name: str = match tab {
+                .Session => "Session"
+                .Tuner => "Tuner"
+                .SongLab => "Song Lab"
+                .Webcam => "Webcam"
+            }
+            s.status_line = "View: ${tab_name}"
+        }
+
+        .SelectDay(day) => {
+            let d: u8 = if day < 1u8 { 1u8 } else if day > 28u8 { 28u8 } else { day }
+            s.current_day = d
+            let idx: u64 = d.to_u64() - 1u64
+            if idx < s.lessons.len() {
+                let title: str = s.lessons[idx].title.clone()
+                s.status_line = "Day ${d} of 28 — ${title}"
+            } else {
+                s.status_line = "Day ${d} of 28"
+            }
+        }
+
+        .SelectBlock(b) => {
+            let blocks: Vec<fretcoach.music.SessionBlock> = if s.fingertip_saver_15m {
+                fretcoach.music.daily_15m_fingertip_saver_blocks()
+            } else {
+                fretcoach.music.daily_30m_blocks()
+            }
+            let n: u64 = blocks.len()
+            if n > 0u64 {
+                let idx: u64 = if b >= n { n - 1u64 } else { b }
+                s.active_block = idx
+                let name: str = blocks[idx].name.clone()
+                let purpose: str = blocks[idx].purpose.clone()
+                s.status_line = "Focus block: ${name} — ${purpose}"
+            }
+        }
+
+        .ToggleFingertipMode => {
+            s.fingertip_saver_15m = !s.fingertip_saver_15m
+            let max_block: u64 = if s.fingertip_saver_15m { 3u64 } else { 4u64 }
+            if s.active_block > max_block {
+                s.active_block = max_block
+            }
+            if s.fingertip_saver_15m {
+                s.status_line = "Fingertip-Saver 15-minute session: Tune 2 + Hardest Drill 4 + Song Lab 7 + Close 2."
+            } else {
+                s.status_line = "Standard 30-minute session: Tune 4 + Theory 5 + Drills 9 + Song Lab 10 + Close 2."
+            }
+        }
+
+        .PluckString(idx) => {
+            let s_idx: u64 = if idx > 5u64 { 5u64 } else { idx }
+            s.synth.pluck_open(s_idx, s.capo)
+            s.synth.pump_output()
+            s.status_line = "Playing Karplus-Strong reference: ${string_label(s_idx)} (Capo ${s.capo})"
+        }
+
+        .StrumChord(idx) => {
+            if idx < s.grips.len() {
+                s.active_chord = idx
+                s.synth.strum_grip(s.grips[idx], s.capo)
+                s.synth.pump_output()
+                s.status_line = "Strumming ${s.grips[idx].chord.label()} via Blood PluckVoice!"
+            }
+        }
+
+        .RunRollCall(string_idx) => {
+            let s_idx: u64 = if string_idx > 5u64 { 5u64 } else { string_idx }
+            s.roll_call_string = s_idx
+            let name: str = rollcall_string_label(s_idx)
+            let expected_hz: f32 = fretcoach.music.capo_string_hz(s_idx, s.capo).to_f32()
+            // Primary roll-call reads the whole rolling tuner window. If a chunk seam inside the
+            // window breaks YIN pitch lock (no fundamental found), the newest contiguous 2048-sample
+            // chunk supplies pitch/cents while the whole window still supplies sustain and flatness.
+            let full_res = fretcoach.dsp.check_single_string_ring(
+                s.tuner.window.view_of(),
+                48000u32,
+                expected_hz,
+            )
+            let res = if full_res.measured_hz > 0.0 {
+                full_res
+            } else {
+                let tail_res = fretcoach.dsp.check_single_string_ring(
+                    s.tuner.window.view_of()[2048..4096],
+                    48000u32,
+                    expected_hz,
+                )
+                combine_rollcall(full_res, tail_res)
+            }
+            let status_lbl: str = match res.status {
+                .Clean => "Clean"
+                .Muted => "Muted / Buzzing"
+                .WrongPitch => "Wrong pitch"
+                .TooQuiet => "Too quiet"
+            }
+            s.roll_call_msg = match res.status {
+                .Clean => "${name} rang CLEAN!"
+                .Muted => "${name}: Muted/Buzzing — arch your fingertip closer to the fret wire and press just behind the fret! (sustain ${res.sustain_ratio}, flatness ${res.flatness})"
+                .WrongPitch => "${name}: Wrong pitch — heard ${res.measured_hz.to_i64()} Hz (${res.cents_error.to_i64()} cents off). Check tuning or capo before retrying!"
+                .TooQuiet => "${name}: Too quiet — pluck the string cleanly with your thumb or pick and let it ring!"
+            }
+            s.status_line = "String Roll-Call · ${name}: ${status_lbl}"
+        }
+
+        .SelectInputDevice(idx) => {
+            let n: u32 = s.input_devices.len().to_u32()
+            if idx < n {
+                let rc: i32 = fretcoach.mac_av.GuitarInput.select_device(idx)
+                if rc == 0i32 {
+                    s.selected_device = idx
+                    let name: str = s.input_devices[idx.to_u64()].clone()
+                    s.status_line = "Audio input: ${name}"
+                } else {
+                    s.status_line = "Could not switch to input device #${idx} (CoreAudio refused)."
+                }
+            } else {
+                s.status_line = "Unknown audio input device #${idx}."
+            }
+        }
+
+        .PickDemoSong(idx) => {
+            let i: u64 = if idx > 3u64 { 3u64 } else { idx }
+            s.demo_song_idx = i
+            let chart = fretcoach.music.parse_chordpro(demo_chordpro(i))
+            let arr = chart.arrange_for_month1(7u8)
+            s.capo = arr.capo
+            s.tuner.capo = arr.capo
+            let title: str = chart.title.clone()
+            let shapes: str = format_capo_shapes(arr)
+            s.status_line = "Song Lab: ${title} · Capo ${arr.capo} · Play shapes: ${shapes}"
+        }
+
+        .SetCapo(c) => {
+            let cc: u8 = if c > 11u8 { 11u8 } else { c }
+            s.capo = cc
+            s.tuner.capo = cc
+            if cc == 0u8 {
+                s.status_line = "Capo off (open strings in standard tuning)."
+            } else {
+                s.status_line = "Capo on fret ${cc} — open-string frequencies shifted up ${cc} semitones."
+            }
+        }
+
+        .TogglePracticeMode => {
+            s.practice.mode = match s.practice.mode {
+                .WaitMode => .TempoMode
+                .TempoMode => .WaitMode
+            }
+            if s.practice.mode is .WaitMode {
+                s.practice.clean_reps = 0u64
+                s.status_line = "Practice mode: Wait Mode — hold each chord until it rings cleanly (3 in a row unlocks Tempo Mode)."
+            } else {
+                s.status_line = "Practice mode: Tempo Mode — looping bars at ${s.practice.current_bpm()} BPM (${s.practice.config.tempo_pct}%)."
+            }
+        }
+
+        .AdjustTempo(delta) => {
+            let raw: i64 = s.metronome_bpm.to_i64() + delta
+            let clamped: i64 = if raw < 40i64 { 40i64 } else if raw > 140i64 { 140i64 } else { raw }
+            s.metronome_bpm = clamped.to_u64()
+            s.status_line = "Metronome tempo: ${s.metronome_bpm} BPM"
+        }
+
+        .ToggleMetronome => {
+            s.metronome_on = !s.metronome_on
+            s.beat_counter = 0u64
+            if s.metronome_on {
+                s.status_line = "Metronome ON at ${s.metronome_bpm} BPM — high click on beat 1, low click on beats 2-4."
+            } else {
+                s.status_line = "Metronome off."
+            }
+        }
+
+        .OmcStart => {
+            s.omc.start()
+            s.omc_running = true
+            s.omc_seconds_left = 60u64
+            s.status_line = "One-Minute Changes started! Tap CHANGE on every clean chord switch — 30/min passes, 60/min is stretch."
+        }
+
+        .OmcTapChange => {
+            if s.omc_running {
+                s.omc.record_switch()
+                s.status_line = "OMC: ${s.omc.switches} clean changes · ${s.omc_seconds_left}s left"
+            } else {
+                s.status_line = "Start One-Minute Changes first, then tap CHANGE on each clean switch."
+            }
+        }
+
+        .ToggleCam => {
+            s.cam_on = !s.cam_on
+            if s.cam_on {
+                s.cam_running = fretcoach.mac_av.Webcam.start() == 0
+                s.cam_auth = fretcoach.mac_av.Webcam.auth_status()
+            } else {
+                fretcoach.mac_av.Webcam.stop()
+                s.cam_running = false
+            }
+            if s.cam_on {
+                s.status_line = if s.cam_running {
+                    "Webcam started — frames will appear in the preview."
+                } else {
+                    "Webcam could not start — check macOS Camera permission."
+                }
+            } else {
+                s.status_line = "Webcam paused."
+            }
+        }
+
+        .CalibReset => {
+            s.calib = default_preview_calib()
+            s.calib_ready = true
+            s.status_line = "Fretboard calibration reset to the default preview corners."
+        }
+
+        .CalibPresetDefault => {
+            s.calib = default_preview_calib()
+            s.calib_ready = true
+            s.status_line = "Default fretboard calibration preset applied — ready to track fingertips."
+        }
+
+        .CheckFormNow => {
+            let w: u32 = s.cam_w
+            let h: u32 = s.cam_h
+            let need: u64 = w.to_u64() * h.to_u64() * 4u64
+            if w == 0u32 || h == 0u32 || need == 0u64 || need > s.cam_buf.len() {
+                s.form_check_note = "No camera frame yet — start the webcam and wait a moment for the preview, then tap Check My Form again."
+                s.status_line = "Form check waiting for a webcam frame."
+            } else {
+                let reply = fretcoach.coach.LocalCoach.check_form_rgba(
+                    s.cam_buf.view_of()[0..need],
+                    w.to_u64(),
+                    h.to_u64(),
+                )
+                s.form_check_note = "${reply.observations}\nTIP: ${reply.tip}"
+                if reply.confident {
+                    s.status_line = "Form check complete — posture observations from LM Studio."
+                } else {
+                    s.status_line = "Form check complete — offline posture guidance shown."
+                }
+            }
+        }
+
+        .AskTheoryPreset(idx) => {
+            let question: str = theory_preset_question(idx)
+            let chord_lbl: str = if s.active_chord < s.grips.len() {
+                s.grips[s.active_chord].chord.label()
+            } else {
+                "A"
+            }
+            let mode_lbl: str = match s.practice.mode {
+                .WaitMode => "wait"
+                .TempoMode => "tempo"
+            }
+            let ctx: str = "{\"day\":${s.current_day},\"capo\":${s.capo},\"active_chord\":\"${chord_lbl}\",\"practice_mode\":\"${mode_lbl}\",\"tempo_pct\":${s.practice.config.tempo_pct},\"effective_bpm\":${s.practice.current_bpm()},\"omc_personal_best\":${s.omc.personal_best},\"omc_switches\":${s.omc.switches},\"metronome_bpm\":${s.metronome_bpm},\"demo_song_idx\":${s.demo_song_idx}}"
+            let answer: str = fretcoach.coach.LocalCoach.ask_theory(question, ctx)
+            s.coach_note = move answer
+            s.status_line = "Theory coach answered: ${question}"
+        }
+
+        .Quit => cmds.quit(),
+    }
+}

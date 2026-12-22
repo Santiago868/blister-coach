@@ -1,0 +1,374 @@
+namespace fretcoach.coach
+
+// ---------------------------------------------------------------------------
+// Local SQLite persistence (pkg/sql + sql.sqlite / bsqlite)
+// All helpers only need `sql.Db`, so production uses `sql.sqlite.Open(path)`
+// and tests use `provide { sql.sqlite.Memory }` with zero filesystem access.
+// ---------------------------------------------------------------------------
+
+pub const DEFAULT_PROFILE_ID: i64 = 1
+
+pub const SCHEMA_PROFILES: str = "CREATE TABLE IF NOT EXISTS profiles (id INTEGER PRIMARY KEY, name TEXT NOT NULL, chosen_song TEXT NOT NULL DEFAULT '', artist TEXT NOT NULL DEFAULT '', voice_capo INTEGER NOT NULL DEFAULT 0, omc_personal_best INTEGER NOT NULL DEFAULT 0, daily_goal_minutes INTEGER NOT NULL DEFAULT 15, updated_day INTEGER NOT NULL DEFAULT 1);"
+
+pub const SCHEMA_MASTERY: str = "CREATE TABLE IF NOT EXISTS mastery (skill_id TEXT PRIMARY KEY, stage INTEGER NOT NULL, interval_days INTEGER NOT NULL, consecutive_clean INTEGER NOT NULL, fail_streak INTEGER NOT NULL, best_metric REAL NOT NULL, is_leech INTEGER NOT NULL);"
+
+pub const SCHEMA_SONGS: str = "CREATE TABLE IF NOT EXISTS songs (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, artist TEXT NOT NULL DEFAULT '', chordpro TEXT NOT NULL DEFAULT '', capo INTEGER NOT NULL DEFAULT 0, key_name TEXT NOT NULL DEFAULT '', chosen INTEGER NOT NULL DEFAULT 0, created_day INTEGER NOT NULL DEFAULT 1);"
+
+pub const SCHEMA_SESSIONS: str = "CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, day INTEGER NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, chords_clean INTEGER NOT NULL DEFAULT 0, omc_best INTEGER NOT NULL DEFAULT 0, tempo_bpm INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', completed INTEGER NOT NULL DEFAULT 0);"
+
+pub const SCHEMA_TAKES: str = "CREATE TABLE IF NOT EXISTS takes (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, day INTEGER NOT NULL, song_title TEXT NOT NULL, file_path TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0, bpm INTEGER NOT NULL DEFAULT 0, clean INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '');"
+
+/// Creates all local tables if they do not exist. Safe to call on every app launch.
+pub fn init_schema() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script(SCHEMA_PROFILES)?
+    sql.exec_script(SCHEMA_MASTERY)?
+    sql.exec_script(SCHEMA_SONGS)?
+    sql.exec_script(SCHEMA_SESSIONS)?
+    sql.exec_script(SCHEMA_TAKES)?
+}
+
+// ---------------------------------------------------------------------------
+// Profiles
+// ---------------------------------------------------------------------------
+
+/// Single local learner profile (`id = DEFAULT_PROFILE_ID`).
+@derive(Eq, Show, sql.Row)
+pub struct ProfileRow {
+    pub id: i64
+    pub name: str
+    pub chosen_song: str
+    pub artist: str
+    pub voice_capo: u8
+    pub omc_personal_best: u64
+    pub daily_goal_minutes: u64
+    pub updated_day: u8
+}
+
+pub fn ProfileRow.new(move name: str) -> ProfileRow {
+    ProfileRow {
+        id: DEFAULT_PROFILE_ID
+        name
+        chosen_song: ""
+        artist: ""
+        voice_capo: 0
+        omc_personal_best: 0
+        daily_goal_minutes: 15
+        updated_day: 1
+    }
+}
+
+const PROFILE_COLS: str = "id, name, chosen_song, artist, voice_capo, omc_personal_best, daily_goal_minutes, updated_day"
+
+/// Inserts or replaces the profile with `profile.id`.
+pub fn save_profile(profile: ProfileRow) needs { sql.Db } fails { sql.Error } {
+    let sql_text: str = "INSERT INTO profiles (${PROFILE_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, chosen_song = excluded.chosen_song, artist = excluded.artist, voice_capo = excluded.voice_capo, omc_personal_best = excluded.omc_personal_best, daily_goal_minutes = excluded.daily_goal_minutes, updated_day = excluded.updated_day"
+    let _ = sql.exec(sql_text, [
+        sql.int(profile.id),
+        sql.text(profile.name),
+        sql.text(profile.chosen_song),
+        sql.text(profile.artist),
+        sql.int(profile.voice_capo.to_i64()),
+        sql.int(profile.omc_personal_best.to_i64()),
+        sql.int(profile.daily_goal_minutes.to_i64()),
+        sql.int(profile.updated_day.to_i64()),
+    ])?
+}
+
+pub fn load_profile(id: i64) -> Option<ProfileRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<ProfileRow>("SELECT ${PROFILE_COLS} FROM profiles WHERE id = ?", [sql.int(id)])?
+}
+
+pub fn load_default_profile() -> Option<ProfileRow> needs { sql.Db } fails { sql.Error } {
+    load_profile(DEFAULT_PROFILE_ID)?
+}
+
+// ---------------------------------------------------------------------------
+// Mastery
+// ---------------------------------------------------------------------------
+
+/// SQLite row shape for `mastery`; converts to/from the pure `SkillRecord`.
+@derive(Eq, Show, sql.Row)
+pub struct MasteryRow {
+    pub skill_id: str
+    pub stage: u8
+    pub interval_days: u64
+    pub consecutive_clean: u64
+    pub fail_streak: u64
+    pub best_metric: f64
+    pub is_leech: bool
+}
+
+pub fn MasteryRow.from_record(rec: SkillRecord) -> MasteryRow {
+    MasteryRow {
+        skill_id: rec.skill_id.clone()
+        stage: rec.stage
+        interval_days: rec.interval_days
+        consecutive_clean: rec.consecutive_clean
+        fail_streak: rec.fail_streak
+        best_metric: rec.best_metric
+        is_leech: rec.is_leech
+    }
+}
+
+pub fn MasteryRow.to_record(row: MasteryRow) -> SkillRecord {
+    SkillRecord {
+        skill_id: row.skill_id.clone()
+        stage: row.stage
+        interval_days: row.interval_days
+        consecutive_clean: row.consecutive_clean
+        fail_streak: row.fail_streak
+        best_metric: row.best_metric
+        is_leech: row.is_leech
+    }
+}
+
+const MASTERY_COLS: str = "skill_id, stage, interval_days, consecutive_clean, fail_streak, best_metric, is_leech"
+
+/// Inserts or updates the persisted mastery state for `rec.skill_id`.
+pub fn upsert_mastery(rec: SkillRecord) needs { sql.Db } fails { sql.Error } {
+    let row: MasteryRow = MasteryRow.from_record(rec)
+    let sql_text: str = "INSERT INTO mastery (${MASTERY_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(skill_id) DO UPDATE SET stage = excluded.stage, interval_days = excluded.interval_days, consecutive_clean = excluded.consecutive_clean, fail_streak = excluded.fail_streak, best_metric = excluded.best_metric, is_leech = excluded.is_leech"
+    let _ = sql.exec(sql_text, [
+        sql.text(row.skill_id),
+        sql.int(row.stage.to_i64()),
+        sql.int(row.interval_days.to_i64()),
+        sql.int(row.consecutive_clean.to_i64()),
+        sql.int(row.fail_streak.to_i64()),
+        sql.real(row.best_metric),
+        sql.bool(row.is_leech),
+    ])?
+}
+
+pub fn load_mastery(skill_id: str) -> Option<SkillRecord> needs { sql.Db } fails { sql.Error } {
+    let row: Option<MasteryRow> = sql.query_opt<MasteryRow>(
+        "SELECT ${MASTERY_COLS} FROM mastery WHERE skill_id = ?",
+        [sql.text(skill_id)],
+    )?
+    match row {
+        .None => .None,
+        .Some(r) => .Some(MasteryRow.to_record(r)),
+    }
+}
+
+/// All skill records ordered by `skill_id` (also the spaced-review queue source).
+pub fn list_mastery() -> Vec<SkillRecord> needs { sql.Db } fails { sql.Error } {
+    let rows: Vec<MasteryRow> = sql.query_as<MasteryRow>(
+        "SELECT ${MASTERY_COLS} FROM mastery ORDER BY skill_id ASC",
+        [],
+    )?
+    let out: Vec<SkillRecord> = Vec.with_capacity(rows.len())
+    for row in rows {
+        out.push(MasteryRow.to_record(row))
+    }
+    out
+}
+
+pub fn delete_mastery(skill_id: str) -> bool needs { sql.Db } fails { sql.Error } {
+    sql.exec("DELETE FROM mastery WHERE skill_id = ?", [sql.text(skill_id)])? > 0i64
+}
+
+// ---------------------------------------------------------------------------
+// Songs & arrangements
+// ---------------------------------------------------------------------------
+
+/// A saved song or arrangement (ChordPro source plus the chosen capo / key).
+@derive(Eq, Show, sql.Row)
+pub struct SongRow {
+    /// `0` means "not saved yet"; SQLite assigns the real id on insert.
+    pub id: i64
+    pub title: str
+    pub artist: str
+    pub chordpro: str
+    pub capo: u8
+    pub key_name: str
+    pub chosen: bool
+    pub created_day: u8
+}
+
+pub fn SongRow.new(move title: str, move artist: str) -> SongRow {
+    SongRow {
+        id: 0i64
+        title
+        artist
+        chordpro: ""
+        capo: 0
+        key_name: ""
+        chosen: false
+        created_day: 1
+    }
+}
+
+const SONG_COLS: str = "id, title, artist, chordpro, capo, key_name, chosen, created_day"
+const SONG_VALUES: str = "title, artist, chordpro, capo, key_name, chosen, created_day"
+
+/// Inserts when `song.id == 0`, otherwise upserts by id, returning the stored row.
+pub fn save_song(song: SongRow) -> SongRow needs { sql.Db } fails { sql.Error } {
+    if song.id == 0i64 {
+        return sql.returning_one<SongRow>(
+            "INSERT INTO songs (${SONG_VALUES}) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${SONG_COLS}",
+            [
+                sql.text(song.title),
+                sql.text(song.artist),
+                sql.text(song.chordpro),
+                sql.int(song.capo.to_i64()),
+                sql.text(song.key_name),
+                sql.bool(song.chosen),
+                sql.int(song.created_day.to_i64()),
+            ],
+        )?
+    }
+    let sql_text: str = "INSERT INTO songs (${SONG_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title = excluded.title, artist = excluded.artist, chordpro = excluded.chordpro, capo = excluded.capo, key_name = excluded.key_name, chosen = excluded.chosen, created_day = excluded.created_day RETURNING ${SONG_COLS}"
+    sql.returning_one<SongRow>(sql_text, [
+        sql.int(song.id),
+        sql.text(song.title),
+        sql.text(song.artist),
+        sql.text(song.chordpro),
+        sql.int(song.capo.to_i64()),
+        sql.text(song.key_name),
+        sql.bool(song.chosen),
+        sql.int(song.created_day.to_i64()),
+    ])?
+}
+
+/// All saved songs, oldest first.
+pub fn list_songs() -> Vec<SongRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_as<SongRow>("SELECT ${SONG_COLS} FROM songs ORDER BY id ASC", [])?
+}
+
+/// All saved songs, most recently saved first (song library screen).
+pub fn list_songs_recent() -> Vec<SongRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_as<SongRow>("SELECT ${SONG_COLS} FROM songs ORDER BY id DESC", [])?
+}
+
+pub fn find_song(id: i64) -> Option<SongRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<SongRow>("SELECT ${SONG_COLS} FROM songs WHERE id = ?", [sql.int(id)])?
+}
+
+/// Marks `id` as the learner's chosen song and clears the flag on every other song.
+/// Returns `false` when no song has that id.
+pub fn set_chosen_song(id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let exists: i64 = sql.scalar<i64>("SELECT count(*) FROM songs WHERE id = ?", [sql.int(id)])?
+    if exists == 0i64 { return false }
+    let _ = sql.exec("UPDATE songs SET chosen = 0 WHERE id != ?", [sql.int(id)])?
+    let _ = sql.exec("UPDATE songs SET chosen = 1 WHERE id = ?", [sql.int(id)])?
+    true
+}
+
+pub fn delete_song(id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    sql.exec("DELETE FROM songs WHERE id = ?", [sql.int(id)])? > 0i64
+}
+
+// ---------------------------------------------------------------------------
+// Daily sessions
+// ---------------------------------------------------------------------------
+
+/// One completed (or abandoned) daily practice session.
+@derive(Eq, Show, sql.Row)
+pub struct SessionRow {
+    pub id: i64
+    pub day: u8
+    pub minutes: u64
+    pub chords_clean: u64
+    pub omc_best: u64
+    pub tempo_bpm: u64
+    pub notes: str
+    pub completed: bool
+}
+
+pub fn SessionRow.new(day: u8) -> SessionRow {
+    SessionRow {
+        id: 0i64
+        day
+        minutes: 0
+        chords_clean: 0
+        omc_best: 0
+        tempo_bpm: 0
+        notes: ""
+        completed: false
+    }
+}
+
+const SESSION_COLS: str = "id, day, minutes, chords_clean, omc_best, tempo_bpm, notes, completed"
+
+/// Appends a new session row and returns it with the database-assigned id.
+pub fn log_session(session: SessionRow) -> SessionRow needs { sql.Db } fails { sql.Error } {
+    sql.returning_one<SessionRow>(
+        "INSERT INTO sessions (day, minutes, chords_clean, omc_best, tempo_bpm, notes, completed) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${SESSION_COLS}",
+        [
+            sql.int(session.day.to_i64()),
+            sql.int(session.minutes.to_i64()),
+            sql.int(session.chords_clean.to_i64()),
+            sql.int(session.omc_best.to_i64()),
+            sql.int(session.tempo_bpm.to_i64()),
+            sql.text(session.notes),
+            sql.bool(session.completed),
+        ],
+    )?
+}
+
+pub fn list_sessions() -> Vec<SessionRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_as<SessionRow>("SELECT ${SESSION_COLS} FROM sessions ORDER BY id ASC", [])?
+}
+
+pub fn latest_session() -> Option<SessionRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<SessionRow>("SELECT ${SESSION_COLS} FROM sessions ORDER BY id DESC LIMIT 1", [])?
+}
+
+// ---------------------------------------------------------------------------
+// Saved takes (Days 6 / 14 / 21 / 28 WAV recordings)
+// ---------------------------------------------------------------------------
+
+/// Metadata for a saved take; `session_id` references `sessions.id`.
+@derive(Eq, Show, sql.Row)
+pub struct TakeRow {
+    pub id: i64
+    pub session_id: i64
+    pub day: u8
+    pub song_title: str
+    pub file_path: str
+    pub duration_ms: u64
+    pub bpm: u64
+    pub clean: bool
+    pub notes: str
+}
+
+pub fn TakeRow.new(session_id: i64, day: u8, move song_title: str, move file_path: str) -> TakeRow {
+    TakeRow {
+        id: 0i64
+        session_id
+        day
+        song_title
+        file_path
+        duration_ms: 0
+        bpm: 0
+        clean: false
+        notes: ""
+    }
+}
+
+const TAKE_COLS: str = "id, session_id, day, song_title, file_path, duration_ms, bpm, clean, notes"
+
+/// Appends a take and returns it with the database-assigned id.
+pub fn save_take(take: TakeRow) -> TakeRow needs { sql.Db } fails { sql.Error } {
+    sql.returning_one<TakeRow>(
+        "INSERT INTO takes (session_id, day, song_title, file_path, duration_ms, bpm, clean, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${TAKE_COLS}",
+        [
+            sql.int(take.session_id),
+            sql.int(take.day.to_i64()),
+            sql.text(take.song_title),
+            sql.text(take.file_path),
+            sql.int(take.duration_ms.to_i64()),
+            sql.int(take.bpm.to_i64()),
+            sql.bool(take.clean),
+            sql.text(take.notes),
+        ],
+    )?
+}
+
+pub fn list_takes() -> Vec<TakeRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_as<TakeRow>("SELECT ${TAKE_COLS} FROM takes ORDER BY id ASC", [])?
+}
+
+pub fn latest_take() -> Option<TakeRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<TakeRow>("SELECT ${TAKE_COLS} FROM takes ORDER BY id DESC LIMIT 1", [])?
+}

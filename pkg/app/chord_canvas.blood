@@ -1,0 +1,231 @@
+namespace fretcoach.app
+
+const CC_CHORD_CANVAS_W: f32 = 150.0
+const CC_CHORD_CANVAS_H: f32 = 170.0
+const CC_CAM_OVERLAY_W: f32 = 460.0
+const CC_CAM_OVERLAY_H: f32 = 345.0
+const CC_TAU_F32: f32 = 6.2831855
+
+/// Paints a 6-string chord box (low E on the left, high e on the right) into `c`.
+/// Stroke budget: 1 nut + 4 fret wires + 6 strings + up to 12 open rings / 12 mute
+/// crosses + up to 6 dot pairs = at most 41 strokes, well under `ui.canvas.CTX_STROKES`.
+priv fn cc_paint_chord_box(frets: [i8; 6], mut c: ui.canvas.Ctx) {
+    let wire_col = ui.Color.srgb(113, 113, 122, 1.0)
+    let string_col = ui.Color.srgb(212, 212, 216, 0.95)
+    let nut_col = ui.Color.srgb(244, 244, 245, 1.0)
+    let open_col = ui.Color.srgb(52, 211, 153, 1.0)
+    let mute_col = ui.Color.srgb(248, 113, 113, 1.0)
+    let amber_col = ui.Color.srgb(245, 158, 11, 1.0)
+    let core_col = ui.Color.srgb(190, 24, 93, 1.0)
+
+    let nut_st = ui.canvas.StrokeStyle { width: 8.0, ink: nut_col, caps: ui.CAP_ROUND }
+    let wire_st = ui.canvas.StrokeStyle { width: 2.0, ink: wire_col }
+    let string_st = ui.canvas.StrokeStyle { width: 2.0, ink: string_col }
+    let open_st = ui.canvas.StrokeStyle { width: 2.5, ink: open_col }
+    let mute_st = ui.canvas.StrokeStyle { width: 2.5, ink: mute_col, caps: ui.CAP_ROUND }
+    let dot_st = ui.canvas.StrokeStyle { width: 13.0, ink: amber_col }
+    let core_st = ui.canvas.StrokeStyle { width: 3.0, ink: core_col }
+
+    // Thick nut bar across the top of the fret box.
+    c.line(ui.canvas.Pt.new(17.0, 38.0), ui.canvas.Pt.new(133.0, 38.0), nut_st)
+
+    // Four horizontal fret wires (frets 1..4).
+    for k in 0..4u64 {
+        let y: f32 = 68.0 + k.to_f32() * 30.0
+        c.line(ui.canvas.Pt.new(17.0, y), ui.canvas.Pt.new(133.0, y), wire_st)
+    }
+
+    // Six vertical strings plus open / muted / fretted markers above and inside the box.
+    for i in 0..6u64 {
+        let x: f32 = 25.0 + i.to_f32() * 20.0
+        c.line(ui.canvas.Pt.new(x, 38.0), ui.canvas.Pt.new(x, 158.0), string_st)
+
+        let fret = frets[i]
+        if fret == 0 {
+            // Open string: green ring above the nut.
+            c.ring(ui.canvas.Pt.new(x, 18.0), 7.0, 0.0, CC_TAU_F32, 1.0, open_st)
+        } else if fret < 0 {
+            // Muted string: red X above the nut.
+            c.line(ui.canvas.Pt.new(x - 6.0, 12.0), ui.canvas.Pt.new(x + 6.0, 24.0), mute_st)
+            c.line(ui.canvas.Pt.new(x + 6.0, 12.0), ui.canvas.Pt.new(x - 6.0, 24.0), mute_st)
+        } else {
+            // Fretted string: bold warm amber disk with a crimson core ring.
+            let f_raw: f32 = fret.to_f32()
+            let f: f32 = if f_raw > 4.0 { 4.0 } else { f_raw }
+            let y: f32 = 38.0 + (f - 0.5) * 30.0
+            let center = ui.canvas.Pt.new(x, y)
+            c.ring(center, 8.0, 0.0, CC_TAU_F32, 1.0, dot_st)
+            c.ring(center, 3.5, 0.0, CC_TAU_F32, 1.0, core_st)
+        }
+    }
+}
+
+/// Draws a live chord diagram for `grip` in a 150x170 canvas box keyed `key`.
+pub fn draw_chord_diagram(mut v: ui.View<Msg>, key: str, grip: fretcoach.music.ChordGrip) {
+    let frets: [i8; 6] = [
+        grip.strings[0].fret,
+        grip.strings[1].fret,
+        grip.strings[2].fret,
+        grip.strings[3].fret,
+        grip.strings[4].fret,
+        grip.strings[5].fret,
+    ]
+    v.canvas(key, ui.Size { w: CC_CHORD_CANVAS_W, h: CC_CHORD_CANVAS_H }, |mut c, _t| {
+        cc_paint_chord_box(frets, mut c)
+    })
+}
+
+/// Snapshot of everything `draw_fretboard_overlay` paints, computed before the canvas
+/// closure so the painter borrows a flat struct instead of walking `AppState` per stroke.
+priv struct CcOverlayPaint {
+    /// 4 quad edges x 2 endpoints x 2 coords (nut, 12th fret, low-E side, high-e side).
+    edges: [f32; 16]
+    /// 5 equal-tempered fret wires (frets 1..5) x 2 endpoints x 2 coords.
+    wires: [f32; 20]
+    /// Up to 6 target fingertips for the active chord grip, each 2 coords.
+    targets: [f32; 12]
+    target_count: u64
+    /// Left-hand fingertips (thumb, index, middle, ring, pinky), 5 points x 2 coords.
+    left: [f32; 10]
+    right: [f32; 10]
+    has_left: bool
+    has_right: bool
+}
+
+priv fn cc_build_overlay_paint(s: AppState) -> CcOverlayPaint {
+    // Four calibrated fretboard corners: (u, v) with u = nut..12th fret, v = low E..high e.
+    let nle = fretcoach.dsp.fretboard_to_screen(s.calib, 0.0, 0.0)
+    let nhe = fretcoach.dsp.fretboard_to_screen(s.calib, 0.0, 1.0)
+    let fle = fretcoach.dsp.fretboard_to_screen(s.calib, 1.0, 0.0)
+    let fhe = fretcoach.dsp.fretboard_to_screen(s.calib, 1.0, 1.0)
+    let edges: [f32; 16] = [
+        nle.x.to_f32(), nle.y.to_f32(), nhe.x.to_f32(), nhe.y.to_f32(),
+        fle.x.to_f32(), fle.y.to_f32(), fhe.x.to_f32(), fhe.y.to_f32(),
+        nle.x.to_f32(), nle.y.to_f32(), fle.x.to_f32(), fle.y.to_f32(),
+        nhe.x.to_f32(), nhe.y.to_f32(), fhe.x.to_f32(), fhe.y.to_f32(),
+    ]
+
+    // Equal-tempered fret wires 1..5 across the board.
+    let w1u = fretcoach.dsp.fret_wire_u(1u8)
+    let w2u = fretcoach.dsp.fret_wire_u(2u8)
+    let w3u = fretcoach.dsp.fret_wire_u(3u8)
+    let w4u = fretcoach.dsp.fret_wire_u(4u8)
+    let w5u = fretcoach.dsp.fret_wire_u(5u8)
+    let w1a = fretcoach.dsp.fretboard_to_screen(s.calib, w1u, 0.0)
+    let w1b = fretcoach.dsp.fretboard_to_screen(s.calib, w1u, 1.0)
+    let w2a = fretcoach.dsp.fretboard_to_screen(s.calib, w2u, 0.0)
+    let w2b = fretcoach.dsp.fretboard_to_screen(s.calib, w2u, 1.0)
+    let w3a = fretcoach.dsp.fretboard_to_screen(s.calib, w3u, 0.0)
+    let w3b = fretcoach.dsp.fretboard_to_screen(s.calib, w3u, 1.0)
+    let w4a = fretcoach.dsp.fretboard_to_screen(s.calib, w4u, 0.0)
+    let w4b = fretcoach.dsp.fretboard_to_screen(s.calib, w4u, 1.0)
+    let w5a = fretcoach.dsp.fretboard_to_screen(s.calib, w5u, 0.0)
+    let w5b = fretcoach.dsp.fretboard_to_screen(s.calib, w5u, 1.0)
+    let wires: [f32; 20] = [
+        w1a.x.to_f32(), w1a.y.to_f32(), w1b.x.to_f32(), w1b.y.to_f32(),
+        w2a.x.to_f32(), w2a.y.to_f32(), w2b.x.to_f32(), w2b.y.to_f32(),
+        w3a.x.to_f32(), w3a.y.to_f32(), w3b.x.to_f32(), w3b.y.to_f32(),
+        w4a.x.to_f32(), w4a.y.to_f32(), w4b.x.to_f32(), w4b.y.to_f32(),
+        w5a.x.to_f32(), w5a.y.to_f32(), w5b.x.to_f32(), w5b.y.to_f32(),
+    ]
+
+    // Target finger dots for the active chord grip (fretted strings only).
+    let targets: [f32; 12] = [0.0; 12]
+    let target_count: u64 = 0
+    if s.grips.len() > 0 {
+        let ci: u64 = if s.active_chord < s.grips.len() { s.active_chord } else { 0 }
+        for si in 0..6u64 {
+            let fret = s.grips[ci].strings[si].fret
+            if fret > 0 {
+                let clamped: i8 = if fret > 12 { 12 } else { fret }
+                let f: u8 = clamped.to_u8()
+                let prev_f: u8 = if f > 1u8 { f - 1u8 } else { 0u8 }
+                let u_prev = fretcoach.dsp.fret_wire_u(prev_f)
+                let u_cur = fretcoach.dsp.fret_wire_u(f)
+                let u_mid = (u_prev + u_cur) * 0.5
+                let v_mid = (si.to_f64() + 0.5) / 6.0
+                let p = fretcoach.dsp.fretboard_to_screen(s.calib, u_mid, v_mid)
+                targets[target_count * 2] = p.x.to_f32()
+                targets[target_count * 2 + 1] = p.y.to_f32()
+                target_count += 1
+            }
+        }
+    }
+
+    // Fingertip landmarks (MediaPipe ordering: thumb 4, index 8, middle 12, ring 16, pinky 20)
+    // mapped from image-relative (0..1) coordinates onto the 460x345 webcam preview.
+    let tips: [u64; 5] = [4, 8, 12, 16, 20]
+    let left: [f32; 10] = [0.0; 10]
+    if s.left_hand.present {
+        for k in 0..5u64 {
+            let lm = s.left_hand.landmarks[tips[k]]
+            left[k * 2] = lm.x * CC_CAM_OVERLAY_W
+            left[k * 2 + 1] = lm.y * CC_CAM_OVERLAY_H
+        }
+    }
+    let right: [f32; 10] = [0.0; 10]
+    if s.right_hand.present {
+        for k in 0..5u64 {
+            let lm = s.right_hand.landmarks[tips[k]]
+            right[k * 2] = lm.x * CC_CAM_OVERLAY_W
+            right[k * 2 + 1] = lm.y * CC_CAM_OVERLAY_H
+        }
+    }
+
+    CcOverlayPaint {
+        edges
+        wires
+        targets
+        target_count
+        left
+        right
+        has_left: s.left_hand.present
+        has_right: s.right_hand.present
+    }
+}
+
+/// Paints the calibration edges, fret wires, target dots and tracked fingertips.
+/// Stroke budget: 4 + 5 + 6 + 5 + 5 = at most 25 strokes.
+priv fn cc_paint_fretboard_overlay(p: CcOverlayPaint, mut c: ui.canvas.Ctx) {
+    let edge_st = ui.canvas.StrokeStyle { width: 2.5, ink: ui.Color.srgb(56, 189, 248, 0.95) }
+    let wire_st = ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.srgb(250, 250, 250, 0.85) }
+    let target_st = ui.canvas.StrokeStyle { width: 4.0, ink: ui.Color.srgb(251, 191, 36, 1.0) }
+    let left_st = ui.canvas.StrokeStyle { width: 3.0, ink: ui.Color.srgb(52, 211, 153, 1.0) }
+    let right_st = ui.canvas.StrokeStyle { width: 3.0, ink: ui.Color.srgb(129, 140, 248, 1.0) }
+
+    for e in 0..4u64 {
+        let a = ui.canvas.Pt.new(p.edges[e * 4], p.edges[e * 4 + 1])
+        let b = ui.canvas.Pt.new(p.edges[e * 4 + 2], p.edges[e * 4 + 3])
+        c.line(a, b, edge_st)
+    }
+    for w in 0..5u64 {
+        let a = ui.canvas.Pt.new(p.wires[w * 4], p.wires[w * 4 + 1])
+        let b = ui.canvas.Pt.new(p.wires[w * 4 + 2], p.wires[w * 4 + 3])
+        c.line(a, b, wire_st)
+    }
+    for i in 0..p.target_count {
+        let center = ui.canvas.Pt.new(p.targets[i * 2], p.targets[i * 2 + 1])
+        c.ring(center, 8.0, 0.0, CC_TAU_F32, 1.0, target_st)
+    }
+    if p.has_left {
+        for k in 0..5u64 {
+            let center = ui.canvas.Pt.new(p.left[k * 2], p.left[k * 2 + 1])
+            c.ring(center, 6.0, 0.0, CC_TAU_F32, 1.0, left_st)
+        }
+    }
+    if p.has_right {
+        for k in 0..5u64 {
+            let center = ui.canvas.Pt.new(p.right[k * 2], p.right[k * 2 + 1])
+            c.ring(center, 6.0, 0.0, CC_TAU_F32, 1.0, right_st)
+        }
+    }
+}
+
+/// Draws the 460x345 live fretboard calibration overlay (4 edges, fret wires 1..5,
+/// target finger dots for `s.grips[s.active_chord]`, and tracked hand fingertips).
+pub fn draw_fretboard_overlay(mut v: ui.View<Msg>, key: str, s: AppState) {
+    let paint = cc_build_overlay_paint(s)
+    v.canvas(key, ui.Size { w: CC_CAM_OVERLAY_W, h: CC_CAM_OVERLAY_H }, |mut c, _t| {
+        cc_paint_fretboard_overlay(paint, mut c)
+    })
+}

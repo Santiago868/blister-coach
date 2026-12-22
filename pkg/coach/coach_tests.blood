@@ -1,0 +1,937 @@
+namespace fretcoach.coach
+
+// ---------------------------------------------------------------------------
+// Test helpers (hardware-free and network-free)
+// ---------------------------------------------------------------------------
+
+/// Deterministic synthetic RGBA hand-crop with a vertical + horizontal gradient.
+priv fn synthetic_hand_crop(w: u64, h: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(w * h * 4u64)
+    let xd: u64 = if w > 1u64 { w - 1u64 } else { 1u64 }
+    let yd: u64 = if h > 1u64 { h - 1u64 } else { 1u64 }
+    for y in 0u64..h {
+        for x in 0u64..w {
+            out.push(((x * 255u64) / xd).to_u8())
+            out.push(((y * 255u64) / yd).to_u8())
+            out.push((((x + y) * 7u64) % 256u64).to_u8())
+            out.push(255u8)
+        }
+    }
+    out
+}
+
+priv fn starts_with_bytes(data: [u8], prefix: [u8]) -> bool {
+    if data.len() < prefix.len() { return false }
+    for i in 0u64..prefix.len() {
+        if data[i] != prefix[i] { return false }
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// 5-Stage Spaced Mastery
+// ---------------------------------------------------------------------------
+
+test "mastery advances through all 5 stages with the 3x2 rule and spaced intervals" {
+    assert REVIEW_INTERVALS == [0u64, 1u64, 3u64, 7u64, 14u64, 30u64]
+    assert MasteryStage.NotYet.to_code() == 0u8
+    assert MasteryStage.Shaping.to_code() == 1u8
+    assert MasteryStage.Fluent.to_code() == 2u8
+    assert MasteryStage.Mastered.to_code() == 3u8
+    assert MasteryStage.Maintained.to_code() == 4u8
+    assert MasteryStage.from_code(0u8) == .NotYet
+    assert MasteryStage.from_code(1u8) == .Shaping
+    assert MasteryStage.from_code(2u8) == .Fluent
+    assert MasteryStage.from_code(3u8) == .Mastered
+    assert MasteryStage.from_code(4u8) == .Maintained
+    assert MasteryStage.review_interval_days(.NotYet) == 0u64
+    assert MasteryStage.review_interval_days(.Shaping) == 1u64
+    assert MasteryStage.review_interval_days(.Fluent) == 3u64
+    assert MasteryStage.review_interval_days(.Mastered) == 7u64
+    assert MasteryStage.review_interval_days(.Maintained) == 14u64
+    assert MasteryStage.label(.Fluent) == "Fluent"
+
+    // 3×2 rule targets: 3 × 2 = 6 clean reps per stage, 3 at Maintained for the 30-day hold.
+    assert clean_reps_needed(0u8) == 6u64
+    assert clean_reps_needed(1u8) == 6u64
+    assert clean_reps_needed(2u8) == 6u64
+    assert clean_reps_needed(3u8) == 6u64
+    assert clean_reps_needed(4u8) == 3u64
+
+    let rec: SkillRecord = SkillRecord.new("chord:G")
+    assert rec.stage == 0u8
+    assert stage_of(rec) == .NotYet
+    assert rec.interval_days == 0u64
+    assert rec.consecutive_clean == 0u64
+    assert !rec.is_leech
+
+    // NotYet -> Shaping: 5 clean reps are not enough, the 6th advances.
+    for _ in 0u64..5u64 {
+        record_attempt(mut rec, 0.9, false)
+        assert rec.stage == 0u8
+    }
+    assert rec.consecutive_clean == 5u64
+    assert rec.interval_days == 0u64
+    record_attempt(mut rec, 0.9, false)
+    assert rec.stage == 1u8
+    assert stage_of(rec) == .Shaping
+    assert rec.interval_days == 1u64
+    assert rec.consecutive_clean == 0u64
+    assert !review_due(rec, 0u64)
+    assert review_due(rec, 1u64)
+
+    // Shaping -> Fluent.
+    for _ in 0u64..6u64 { record_attempt(mut rec, 0.85, false) }
+    assert rec.stage == 2u8
+    assert stage_of(rec) == .Fluent
+    assert rec.interval_days == 3u64
+    assert rec.consecutive_clean == 0u64
+
+    // Fluent -> Mastered.
+    for _ in 0u64..6u64 { record_attempt(mut rec, 0.88, false) }
+    assert rec.stage == 3u8
+    assert stage_of(rec) == .Mastered
+    assert rec.interval_days == 7u64
+
+    // Mastered -> Maintained.
+    for _ in 0u64..6u64 { record_attempt(mut rec, 0.95, false) }
+    assert rec.stage == 4u8
+    assert stage_of(rec) == .Maintained
+    assert rec.interval_days == 14u64
+    assert rec.consecutive_clean == 0u64
+
+    // Maintained: one 3-rep gate extends the review interval to the long-term 30 days.
+    for _ in 0u64..2u64 { record_attempt(mut rec, 0.9, false) }
+    assert rec.interval_days == 14u64
+    assert rec.stage == 4u8
+    record_attempt(mut rec, 0.9, false)
+    assert rec.stage == 4u8
+    assert rec.interval_days == 30u64
+    assert rec.interval_days == LONG_TERM_INTERVAL_DAYS
+    assert rec.consecutive_clean == 0u64
+    for _ in 0u64..3u64 { record_attempt(mut rec, 0.9, false) }
+    assert rec.stage == 4u8
+    assert rec.interval_days == 30u64
+    assert rec.best_metric > 0.94 && rec.best_metric < 0.96
+    assert rec.fail_streak == 0u64
+    assert !rec.is_leech
+}
+
+test "cue and shaky passes break the clean chain; failures retreat and leech splits after 3 in a row" {
+    let rec: SkillRecord = SkillRecord.new("chord:G")
+    // Reach Fluent (stage 2, 3-day interval).
+    for _ in 0u64..12u64 { record_attempt(mut rec, 0.9, false) }
+    assert rec.stage == 2u8
+    assert rec.interval_days == 3u64
+
+    // A cued success is not a clean rep: no retreat, but the clean chain resets.
+    for _ in 0u64..3u64 { record_attempt(mut rec, 0.9, false) }
+    assert rec.consecutive_clean == 3u64
+    record_attempt(mut rec, 0.99, true)
+    assert rec.stage == 2u8
+    assert rec.interval_days == 3u64
+    assert rec.consecutive_clean == 0u64
+    assert rec.fail_streak == 0u64
+    assert !rec.is_leech
+    assert rec.best_metric > 0.98
+
+    // Shaky pass (>= 0.5, < 0.8) also resets the clean chain without retreating.
+    for _ in 0u64..2u64 { record_attempt(mut rec, 0.9, false) }
+    record_attempt(mut rec, 0.6, false)
+    assert rec.stage == 2u8
+    assert rec.consecutive_clean == 0u64
+    assert rec.fail_streak == 0u64
+
+    // Exactly 0.5 is passing, not a retreat.
+    record_attempt(mut rec, 0.5, false)
+    assert rec.stage == 2u8
+    assert rec.fail_streak == 0u64
+    assert rec.consecutive_clean == 0u64
+
+    // Failure < 0.5 retreats one stage and clears clean reps.
+    record_attempt(mut rec, 0.49, false)
+    assert rec.stage == 1u8
+    assert rec.interval_days == 1u64
+    assert rec.fail_streak == 1u64
+    assert rec.consecutive_clean == 0u64
+    assert !rec.is_leech
+    assert suggest_split(rec) is .None
+
+    record_attempt(mut rec, 0.0, false)
+    assert rec.stage == 0u8
+    assert rec.interval_days == 0u64
+    assert rec.fail_streak == 2u64
+    assert !rec.is_leech
+
+    // Third consecutive failure: floored at NotYet and flagged as a leech for splitting.
+    record_attempt(mut rec, 0.3, false)
+    assert rec.stage == 0u8
+    assert rec.fail_streak == 3u64
+    assert rec.is_leech
+    match suggest_split(rec) {
+        .Some(parts) => {
+            assert parts.0 == "chord:G:prereq"
+            assert parts.1 == "chord:G:isolate"
+        }
+        .None => { assert false }
+    }
+
+    // A success resets the fail streak but the leech flag stays until the skill is split.
+    record_attempt(mut rec, 0.9, false)
+    assert rec.fail_streak == 0u64
+    assert rec.is_leech
+    assert rec.consecutive_clean == 1u64
+    assert rec.stage == 0u8
+    clear_leech(mut rec)
+    assert !rec.is_leech
+    assert rec.fail_streak == 0u64
+    assert suggest_split(rec) is .None
+}
+
+// ---------------------------------------------------------------------------
+// Wait Mode vs Tempo Mode + 3-clean-reps auto-tempo ladder
+// ---------------------------------------------------------------------------
+
+test "wait mode promotes after 3 clean chords and tempo ladder steps up and down within bounds" {
+    let cfg: LoopConfig = LoopConfig.new(5u64, 8u64, 100u64)
+    assert cfg.start_bar == 5u64
+    assert cfg.end_bar == 8u64
+    assert cfg.tempo_pct == 50u64
+    assert cfg.target_bpm == 100u64
+    assert cfg.bar_count() == 4u64
+    assert LoopConfig.new(8u64, 5u64, 100u64).bar_count() == 1u64
+
+    let r: PracticeRunner = PracticeRunner.new(.WaitMode, cfg)
+    assert r.mode is .WaitMode
+    assert r.position == 0u64
+    assert r.current_bpm() == 50u64
+
+    // Two clean chords in a row, then a miss holds on the same chord and resets the streak.
+    r.step_wait_chord(true)
+    r.step_wait_chord(true)
+    assert r.clean_reps == 2u64
+    assert r.total_matched == 2u64
+    assert r.position == 2u64
+    assert r.mode is .WaitMode
+    r.step_wait_chord(false)
+    assert r.clean_reps == 0u64
+    assert r.position == 2u64
+    assert r.total_reps == 3u64
+
+    // Three consecutive clean chords unlock Tempo Mode at the configured starting tempo.
+    r.step_wait_chord(true)
+    r.step_wait_chord(true)
+    assert r.clean_reps == 2u64
+    assert r.mode is .WaitMode
+    r.step_wait_chord(true)
+    assert r.mode is .TempoMode
+    assert r.clean_reps == 0u64
+    assert r.position == 0u64
+    assert r.config.tempo_pct == 50u64
+    assert r.total_reps == 6u64
+
+    // Wait-mode stepping is a no-op once Tempo Mode is active.
+    r.step_wait_chord(true)
+    assert r.total_reps == 6u64
+    assert r.position == 0u64
+
+    // 1 clean loop at 50%: no change yet.
+    r.finish_tempo_loop(90.0)
+    assert r.clean_loops == 1u64
+    assert r.config.tempo_pct == 50u64
+    // 2nd consecutive clean loop: +5% -> 55%.
+    r.finish_tempo_loop(80.0)
+    assert r.clean_loops == 0u64
+    assert r.struggle_loops == 0u64
+    assert r.config.tempo_pct == 55u64
+    assert r.best_clean_pct == 90.0
+    assert r.current_bpm() == 55u64
+
+    // Intermediate (50..80) breaks both streaks and leaves the tempo alone.
+    r.finish_tempo_loop(85.0)
+    assert r.clean_loops == 1u64
+    r.finish_tempo_loop(60.0)
+    assert r.clean_loops == 0u64
+    assert r.struggle_loops == 0u64
+    assert r.config.tempo_pct == 55u64
+
+    // Struggling loops (< 50%) for 2 in a row: -10% -> 45%.
+    r.finish_tempo_loop(49.9)
+    assert r.struggle_loops == 1u64
+    assert r.config.tempo_pct == 55u64
+    r.finish_tempo_loop(10.0)
+    assert r.struggle_loops == 0u64
+    assert r.config.tempo_pct == 45u64
+
+    // Floor at 40%.
+    r.finish_tempo_loop(0.0)
+    r.finish_tempo_loop(0.0)
+    assert r.config.tempo_pct == 40u64
+    r.finish_tempo_loop(0.0)
+    r.finish_tempo_loop(0.0)
+    assert r.config.tempo_pct == 40u64
+    assert r.loops_completed == 10u64
+
+    // Ceiling at 100% starting from 95%.
+    let fast_cfg: LoopConfig = LoopConfig { start_bar: 1u64, end_bar: 2u64, tempo_pct: 95u64, target_bpm: 90u64 }
+    let fast: PracticeRunner = PracticeRunner.new(.TempoMode, fast_cfg)
+    assert fast.current_bpm() == 85u64
+    fast.finish_tempo_loop(100.0)
+    fast.finish_tempo_loop(80.0)
+    assert fast.config.tempo_pct == 100u64
+    assert fast.current_bpm() == 90u64
+    fast.finish_tempo_loop(95.0)
+    fast.finish_tempo_loop(95.0)
+    assert fast.config.tempo_pct == 100u64
+
+    // Integer BPM scaling truncates: 90 * 55 / 100 = 49.
+    let mid_cfg: LoopConfig = LoopConfig { start_bar: 1u64, end_bar: 4u64, tempo_pct: 55u64, target_bpm: 90u64 }
+    let mid: PracticeRunner = PracticeRunner.new(.TempoMode, mid_cfg)
+    assert mid.current_bpm() == 49u64
+
+    // Tempo stepping before promotion (Wait Mode) is a no-op.
+    let wait: PracticeRunner = PracticeRunner.new(.WaitMode, cfg)
+    wait.finish_tempo_loop(99.0)
+    assert wait.loops_completed == 0u64
+    assert wait.config.tempo_pct == 50u64
+}
+
+// ---------------------------------------------------------------------------
+// One-Minute Changes (OMC) Counter
+// ---------------------------------------------------------------------------
+
+test "one-minute changes counter grades pass, stretch, and tracks personal bests" {
+    assert omc_grade(0u64) == .Building
+    assert omc_grade(29u64) == .Building
+    assert omc_grade(30u64) == .Pass
+    assert omc_grade(59u64) == .Pass
+    assert omc_grade(60u64) == .Stretch
+    assert omc_grade(120u64) == .Stretch
+    assert OmcGrade.passed(.Pass)
+    assert OmcGrade.passed(.Stretch)
+    assert !OmcGrade.passed(.Building)
+    assert OmcGrade.is_stretch(.Stretch)
+    assert !OmcGrade.is_stretch(.Pass)
+    assert OmcGrade.label(.Building) == "Building"
+    assert OmcGrade.label(.Pass) == "Pass"
+    assert OmcGrade.label(.Stretch) == "Stretch"
+    assert omc_per_minute(20u64, 30_000u64) == 40u64
+    assert omc_per_minute(20u64, 0u64) == 0u64
+
+    let c: OmcCounter = OmcCounter.new()
+    assert c.personal_best == 0u64
+    assert !c.active
+    c.record_switch()
+    c.tick(5_000u64)
+    assert c.switches == 0u64
+    assert c.elapsed_ms == 0u64
+
+    // 34 switches in 60 s -> Pass, first personal best.
+    c.start()
+    assert c.active
+    for _ in 0u64..34u64 { c.record_switch() }
+    c.tick(59_000u64)
+    assert c.active
+    assert c.elapsed_ms == 59_000u64
+    c.tick(2_500u64)
+    assert !c.active
+    assert c.elapsed_ms == 60_000u64
+    c.record_switch()
+    let first: OmcResult = c.finish()
+    assert first.switches == 34u64
+    assert first.elapsed_ms == 60_000u64
+    assert first.per_minute == 34u64
+    assert first.grade == .Pass
+    assert first.grade.passed()
+    assert !first.grade.is_stretch()
+    assert first.is_personal_best
+    assert first.personal_best == 34u64
+    assert c.attempts == 1u64
+
+    // 60 switches -> Stretch, new personal best.
+    c.start()
+    for _ in 0u64..60u64 { c.record_switch() }
+    c.tick(60_000u64)
+    let second: OmcResult = c.finish()
+    assert second.switches == 60u64
+    assert second.per_minute == 60u64
+    assert second.grade == .Stretch
+    assert second.grade.passed()
+    assert second.grade.is_stretch()
+    assert second.is_personal_best
+    assert second.personal_best == 60u64
+
+    // 20 switches -> Building, does not beat the 60/min best.
+    c.start()
+    for _ in 0u64..20u64 { c.record_switch() }
+    c.tick(60_000u64)
+    let third: OmcResult = c.finish()
+    assert third.per_minute == 20u64
+    assert third.grade == .Building
+    assert !third.grade.passed()
+    assert !third.is_personal_best
+    assert third.personal_best == 60u64
+    assert c.attempts == 3u64
+    c.record_switch()
+    c.tick(5_000u64)
+    assert c.switches == 20u64
+    assert !c.active
+
+    // A shorter session prorates to a per-minute rate.
+    c.start()
+    for _ in 0u64..20u64 { c.record_switch() }
+    c.tick(30_000u64)
+    let partial: OmcResult = c.finish()
+    assert partial.per_minute == 40u64
+    assert partial.grade == .Pass
+    assert !partial.is_personal_best
+    assert partial.personal_best == 60u64
+
+    // Seeded counter keeps a previously persisted personal best; zero clock == full window.
+    let seeded: OmcCounter = OmcCounter.with_best(45u64)
+    assert seeded.personal_best() == 45u64
+    seeded.start()
+    for _ in 0u64..40u64 { seeded.record_switch() }
+    let seeded_result: OmcResult = seeded.finish()
+    assert seeded_result.per_minute == 40u64
+    assert !seeded_result.is_personal_best
+    assert seeded_result.personal_best == 45u64
+    assert seeded.personal_best() == 45u64
+}
+
+// ---------------------------------------------------------------------------
+// bsqlite persistence (in-memory, zero filesystem)
+// ---------------------------------------------------------------------------
+
+test "bsqlite schema, mastery, profiles, songs, sessions, and takes round-trip in Memory" {
+    provide { sql.sqlite.Memory } {
+        init_schema()?
+        init_schema()?
+
+        // ---- mastery: insert, read back, upsert, leech flag ----
+        let rec: SkillRecord = SkillRecord.new("chord:G")
+        for _ in 0u64..6u64 { record_attempt(mut rec, 0.92, false) }
+        assert rec.stage == 1u8
+        upsert_mastery(rec)?
+        match load_mastery("chord:G")? {
+            .Some(r) => {
+                assert r.skill_id == "chord:G"
+                assert r.stage == 1u8
+                assert r.interval_days == 1u64
+                assert r.consecutive_clean == 0u64
+                assert r.fail_streak == 0u64
+                assert r.is_leech == false
+                assert r.best_metric > 0.91 && r.best_metric < 0.93
+            }
+            .None => { assert false }
+        }
+        assert load_mastery("missing")? is .None
+
+        // Fail three times (retreat + leech), upsert the same skill_id in place.
+        record_attempt(mut rec, 0.2, false)
+        record_attempt(mut rec, 0.3, false)
+        record_attempt(mut rec, 0.1, false)
+        assert rec.stage == 0u8
+        assert rec.fail_streak == 3u64
+        assert rec.is_leech
+        upsert_mastery(rec)?
+        match load_mastery("chord:G")? {
+            .Some(r) => {
+                assert r.stage == 0u8
+                assert r.interval_days == 0u64
+                assert r.fail_streak == 3u64
+                assert r.is_leech
+            }
+            .None => { assert false }
+        }
+        assert list_mastery()?.len() == 1u64
+
+        let rec_c: SkillRecord = SkillRecord.new("chord:C")
+        for _ in 0u64..6u64 { record_attempt(mut rec_c, 0.85, false) }
+        upsert_mastery(rec_c)?
+        let all_mastery: Vec<SkillRecord> = list_mastery()?
+        assert all_mastery.len() == 2u64
+        assert all_mastery[0u64].skill_id == "chord:C"
+        assert all_mastery[1u64].skill_id == "chord:G"
+        assert all_mastery[0u64].stage == 1u8
+        assert delete_mastery("chord:C")?
+        assert delete_mastery("chord:C")? == false
+        assert load_mastery("chord:C")? is .None
+
+        // ---- profiles: upsert + load ----
+        assert load_default_profile()? is .None
+        let p: ProfileRow = ProfileRow.new("Alex")
+        p.chosen_song = "Let It Be"
+        p.artist = "The Beatles"
+        p.voice_capo = 2u8
+        p.omc_personal_best = 42u64
+        p.updated_day = 6u8
+        save_profile(p)?
+        match load_default_profile()? {
+            .Some(got) => {
+                assert got.id == DEFAULT_PROFILE_ID
+                assert got.name == "Alex"
+                assert got.chosen_song == "Let It Be"
+                assert got.artist == "The Beatles"
+                assert got.voice_capo == 2u8
+                assert got.omc_personal_best == 42u64
+                assert got.daily_goal_minutes == 15u64
+                assert got.updated_day == 6u8
+            }
+            .None => { assert false }
+        }
+        let p2: ProfileRow = ProfileRow.new("Alex Rivera")
+        p2.daily_goal_minutes = 30u64
+        p2.updated_day = 7u8
+        save_profile(p2)?
+        match load_profile(DEFAULT_PROFILE_ID)? {
+            .Some(got) => {
+                assert got.name == "Alex Rivera"
+                assert got.daily_goal_minutes == 30u64
+                assert got.updated_day == 7u8
+                assert got.chosen_song == ""
+            }
+            .None => { assert false }
+        }
+        assert load_profile(99i64)? is .None
+
+        // ---- songs: insert, list, upsert in place, chosen flag, delete ----
+        let s1: SongRow = SongRow.new("Let It Be", "The Beatles")
+        s1.chordpro = "[C]When I [G]find my-self in times of trouble"
+        s1.capo = 5u8
+        s1.key_name = "G"
+        s1.chosen = true
+        s1.created_day = 6u8
+        let saved1: SongRow = save_song(s1)?
+        assert saved1.id > 0i64
+        assert saved1.title == "Let It Be"
+        assert saved1.artist == "The Beatles"
+        assert saved1.chordpro == "[C]When I [G]find my-self in times of trouble"
+        assert saved1.capo == 5u8
+        assert saved1.key_name == "G"
+        assert saved1.chosen
+        assert saved1.created_day == 6u8
+        let first_id: i64 = saved1.id
+
+        saved1.title = "Let It Be (Capo 5)"
+        saved1.chosen = false
+        let updated: SongRow = save_song(saved1)?
+        assert updated.id == first_id
+        assert updated.title == "Let It Be (Capo 5)"
+        assert updated.chordpro == "[C]When I [G]find my-self in times of trouble"
+        assert !updated.chosen
+
+        let s2: SongRow = SongRow.new("Three Little Birds", "Bob Marley")
+        s2.chordpro = "[A]Rise up [D]this morning"
+        s2.capo = 2u8
+        s2.key_name = "A"
+        s2.created_day = 12u8
+        let saved2: SongRow = save_song(s2)?
+        assert saved2.id > first_id
+
+        let songs: Vec<SongRow> = list_songs()?
+        assert songs.len() == 2u64
+        assert songs[0u64].id == first_id
+        assert songs[0u64].title == "Let It Be (Capo 5)"
+        assert songs[1u64].title == "Three Little Birds"
+        let recent: Vec<SongRow> = list_songs_recent()?
+        assert recent[0u64].id == saved2.id
+
+        assert set_chosen_song(saved2.id)?
+        let chosen2: SongRow = find_song(saved2.id)? ?? SongRow.new("none", "none")
+        assert chosen2.chosen
+        let chosen1: SongRow = find_song(saved1.id)? ?? SongRow.new("none", "none")
+        assert !chosen1.chosen
+        assert !set_chosen_song(99_999i64)?
+        assert find_song(99_999i64)? is .None
+
+        assert delete_song(first_id)?
+        assert delete_song(first_id)? == false
+        assert list_songs()?.len() == 1u64
+
+        // ---- sessions + takes (FK to sessions) ----
+        let sess: SessionRow = SessionRow.new(6u8)
+        sess.minutes = 30u64
+        sess.chords_clean = 48u64
+        sess.omc_best = 36u64
+        sess.tempo_bpm = 66u64
+        sess.notes = "Day 6: song take saved"
+        sess.completed = true
+        let logged: SessionRow = log_session(sess)?
+        assert logged.id > 0i64
+        assert logged.day == 6u8
+        assert logged.minutes == 30u64
+        assert logged.chords_clean == 48u64
+        assert logged.omc_best == 36u64
+        assert logged.tempo_bpm == 66u64
+        assert logged.notes == "Day 6: song take saved"
+        assert logged.completed
+
+        let sess2: SessionRow = SessionRow.new(14u8)
+        let logged2: SessionRow = log_session(sess2)?
+        assert logged2.id > logged.id
+        let sessions: Vec<SessionRow> = list_sessions()?
+        assert sessions.len() == 2u64
+        assert sessions[0u64].id == logged.id
+        assert sessions[1u64].day == 14u8
+        match latest_session()? {
+            .Some(l) => { assert l.id == logged2.id && l.day == 14u8 }
+            .None => { assert false }
+        }
+
+        assert list_takes()?.len() == 0u64
+        assert latest_take()? is .None
+        let t: TakeRow = TakeRow.new(logged.id, 6u8, "Let It Be", "takes/day06_take1.wav")
+        t.duration_ms = 94_500u64
+        t.bpm = 66u64
+        t.clean = true
+        t.notes = "first full run"
+        let saved_take: TakeRow = save_take(t)?
+        assert saved_take.id > 0i64
+        assert saved_take.session_id == logged.id
+        assert saved_take.day == 6u8
+        assert saved_take.song_title == "Let It Be"
+        assert saved_take.file_path == "takes/day06_take1.wav"
+        assert saved_take.duration_ms == 94_500u64
+        assert saved_take.bpm == 66u64
+        assert saved_take.clean
+        assert saved_take.notes == "first full run"
+        let takes: Vec<TakeRow> = list_takes()?
+        assert takes.len() == 1u64
+        assert takes[0u64].notes == "first full run"
+        match latest_take()? {
+            .Some(l) => { assert l.id == saved_take.id }
+            .None => { assert false }
+        }
+
+        // A take must reference an existing session.
+        let orphan: TakeRow = TakeRow.new(99_999i64, 6u8, "Orphan", "takes/none.wav")
+        let orphan_failed: bool = try {
+            let _ = save_take(orphan)?
+            false
+        } catch {
+            sql.Error.ForeignKeyViolation => true
+            sql.Error.Constraint => true
+            _ => ?
+        }
+        assert orphan_failed
+        assert list_takes()?.len() == 1u64
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Offline LocalCoach layer
+// ---------------------------------------------------------------------------
+
+test "offline LocalCoach returns deterministic fallbacks for form, theory, and recap" {
+    provide { LocalCoach.Offline } {
+        let frame: Vec<u8> = synthetic_hand_crop(8u64, 8u64)
+        let form: FormCheckReply = LocalCoach.check_form_rgba(frame.view_of(), 8u64, 8u64)
+        assert !form.confident
+        assert contains_fold(form.observations, "offline")
+        assert contains_fold(form.observations, "8x8")
+        assert form.tip.len() > 0u64
+        assert contains_fold(form.tip, "fingertips")
+
+        // Incomplete frame length is reported deterministically.
+        let broken: FormCheckReply = LocalCoach.check_form_rgba(frame.view_of(), 9u64, 9u64)
+        assert !broken.confident
+        assert contains_fold(broken.observations, "incomplete")
+
+        // Deterministic keyword answers.
+        let a1: str = LocalCoach.ask_theory("How does a capo change my chords?", "{}")
+        assert contains_fold(a1, "semitone")
+        let a2: str = LocalCoach.ask_theory("What is the difference between major and minor?", "{}")
+        assert contains_fold(a2, "third")
+        let a3: str = LocalCoach.ask_theory("What is the 1-4-5 in Nashville numbers?", "{}")
+        assert contains_fold(a3, "nashville")
+        let a4: str = LocalCoach.ask_theory("How do I get faster at One-Minute Changes?", "{}")
+        assert contains_fold(a4, "30")
+        let a5: str = LocalCoach.ask_theory("Tell me anything", "{\"capo\":2}")
+        assert contains_fold(a5, "offline")
+        assert contains_fold(a5, "10") // context byte length is deterministic
+
+        let recap: CoachReply = LocalCoach.daily_recap(6u8, "{\"minutes\":30}")
+        assert !recap.from_ai
+        assert contains_fold(recap.summary, "Day 6")
+        assert contains_fold(recap.one_win, "Day 6")
+        assert recap.one_fix.len() > 0u64
+        let again: CoachReply = LocalCoach.daily_recap(6u8, "{\"minutes\":30}")
+        assert again == recap
+    }
+}
+
+// ---------------------------------------------------------------------------
+// JPEG encoding, base64, JSON extraction, and blind form-check payload
+// ---------------------------------------------------------------------------
+
+test "base64_encode matches RFC 4648 vectors" {
+    assert base64_encode([]) == ""
+    assert base64_encode(std.bytes.of_str("f")) == "Zg=="
+    assert base64_encode(std.bytes.of_str("fo")) == "Zm8="
+    assert base64_encode(std.bytes.of_str("foo")) == "Zm9v"
+    assert base64_encode(std.bytes.of_str("foob")) == "Zm9vYg=="
+    assert base64_encode(std.bytes.of_str("fooba")) == "Zm9vYmE="
+    assert base64_encode(std.bytes.of_str("foobar")) == "Zm9vYmFy"
+    assert base64_encode(std.bytes.of_str("Hello, Blister Coach!")) == "SGVsbG8sIEJsaXN0ZXIgQ29hY2gh"
+
+    let all: Vec<u8> = Vec.with_capacity(256u64)
+    for i in 0u64..256u64 { all.push(i.to_u8()) }
+    let enc: str = base64_encode(all.view_of())
+    assert enc.len() == 344u64
+    assert enc.starts_with("AAECAwQFBgcICQoL")
+    assert enc.ends_with("/w==")
+}
+
+test "encode_hand_crop_jpeg encodes a synthetic RGBA hand crop to a decodable 4:2:0 JPEG" {
+    let w: u64 = 16u64
+    let h: u64 = 12u64
+    let rgba: Vec<u8> = synthetic_hand_crop(w, h)
+    assert rgba.len() == w * h * 4u64
+
+    let jpeg: Vec<u8> = encode_hand_crop_jpeg(rgba.view_of(), w, h)?
+    assert jpeg.len() > 100u64
+    // SOI ... EOI markers.
+    assert jpeg[0u64] == 0xFFu8 && jpeg[1u64] == 0xD8u8
+    assert jpeg[jpeg.len() - 2u64] == 0xFFu8 && jpeg[jpeg.len() - 1u64] == 0xD9u8
+    // Decode it back with pkg/image and re-encode as PPM to confirm dimensions.
+    let decoded: image.Image = image.decode(jpeg, image.Caps.default())?
+    let ppm: Vec<u8> = image.ppm_encode(decoded)?
+    let want_header: [u8] = std.bytes.of_str("P6\n16 12\n255\n")
+    assert starts_with_bytes(ppm, want_header)
+    // Base64 of any JPEG starts with "/9j/".
+    assert base64_encode(jpeg).starts_with("/9j/")
+
+    // Wrong buffer size -> Malformed.
+    let short: Vec<u8> = Vec.filled(10u64, 0u8)
+    let bad_len: bool = try {
+        let _ = encode_hand_crop_jpeg(short.view_of(), w, h)?
+        false
+    } catch {
+        err => err is image.Error.Malformed
+    }
+    assert bad_len
+    // Zero dimension -> Unsupported.
+    let bad_dims: bool = try {
+        let _ = encode_hand_crop_jpeg(short.view_of(), 0u64, h)?
+        false
+    } catch {
+        err => err is image.Error.Unsupported
+    }
+    assert bad_dims
+}
+
+test "JSON extraction and reply parsers unescape content and flag uncertain observations" {
+    let body: str = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"Line one\\nTIP: Relax.\"}}]}"
+    match json_extract_string(body, "content") {
+        .Some(c) => { assert c == "Line one\nTIP: Relax." }
+        .None => { assert false }
+    }
+    assert json_extract_string(body, "missing") is .None
+    assert json_extract_string("{\"a\":\"unterminated", "a") is .None
+
+    // LM Studio native response shape (`output[0].content`).
+    let native: str = "{\"model\":\"qwen3.5-4b\",\"output\":[{\"type\":\"message\",\"content\":\"TIP: Sit tall.\"}]}"
+    match json_extract_string(native, "content") {
+        .Some(c) => { assert c == "TIP: Sit tall." }
+        .None => { assert false }
+    }
+
+    let good: FormCheckReply = parse_form_check_text("OBSERVATIONS: Fingers are curled and the wrist is straight.\nTIP: Keep the thumb behind the neck.")
+    assert good.confident
+    assert good.observations == "Fingers are curled and the wrist is straight."
+    assert good.tip == "Keep the thumb behind the neck."
+
+    let uncertain: FormCheckReply = parse_form_check_text("OBSERVATIONS: The hand is not clearly visible in this frame.\nTIP: steady the camera and try again")
+    assert !uncertain.confident
+    assert contains_fold(uncertain.observations, "not clearly visible")
+
+    let off_format: FormCheckReply = parse_form_check_text("Your fretting hand looks relaxed overall.")
+    assert off_format.confident
+    assert off_format.observations == "Your fretting hand looks relaxed overall."
+    assert off_format.tip == DEFAULT_FORM_TIP
+
+    let empty: FormCheckReply = parse_form_check_text("   ")
+    assert !empty.confident
+    assert empty.observations == ""
+
+    // Recap JSON inside model prose / code fence.
+    let recap_content: str = "Here is today's recap:\n```json\n{\"summary\":\"Day 3 complete.\",\"one_win\":\"Clean D to A changes.\",\"one_fix\":\"Slow the G to C change.\"}\n```"
+    match parse_coach_reply_text(recap_content) {
+        .Some(r) => {
+            assert r.from_ai
+            assert r.summary == "Day 3 complete."
+            assert r.one_win == "Clean D to A changes."
+            assert r.one_fix == "Slow the G to C change."
+        }
+        .None => { assert false }
+    }
+    assert parse_coach_reply_text("{\"summary\":\"only summary\"}") is .None
+}
+
+test "LM Studio form payload is blind, low-temperature, reasoning-off, and never anchors on a chord" {
+    // The blind prompt must not name an expected chord (so the VLM cannot hallucinate it).
+    assert !contains_fold(BLIND_FORM_PROMPT, "major")
+    assert !contains_fold(BLIND_FORM_PROMPT, "minor")
+    assert !contains_fold(BLIND_FORM_PROMPT, "expected")
+    let forbidden_phrases: [str; 10] = [
+        "c major", "g major", "d major", "a major", "e major", "f major",
+        "g chord", "c chord", "d chord", "a chord",
+    ]
+    for bad in forbidden_phrases {
+        assert !contains_fold(BLIND_FORM_PROMPT, bad)
+    }
+    // No standalone chord tokens anywhere in the blind prompt: no uppercase single letters
+    // (A-G) and no minor-chord tokens (Am, Em, Dm, Fm, Bm).
+    let tokens: Vec<str> = std.text.split_whitespace(BLIND_FORM_PROMPT)
+    let singles: [str; 7] = ["A", "B", "C", "D", "E", "F", "G"]
+    let minors: [str; 5] = ["Am", "Em", "Dm", "Fm", "Bm"]
+    for tok in tokens {
+        let cleaned: str = tok.trim_matches(":.,?!;\"'()")
+        for s in singles {
+            assert cleaned != s
+        }
+        for m in minors {
+            assert cleaned != m
+        }
+    }
+    assert contains_fold(BLIND_FORM_PROMPT, "observations:")
+    assert contains_fold(BLIND_FORM_PROMPT, "tip:")
+
+    let payload: str = build_lm_studio_form_payload("QUJDRA==", "qwen3.5-4b")
+    assert payload.starts_with("{") && payload.ends_with("}")
+    assert payload.contains("\"model\":\"qwen3.5-4b\"")
+    assert payload.contains("\"reasoning\":\"off\"")
+    assert payload.contains("\"max_tokens\":140")
+    assert payload.contains("\"temperature\":0.0")
+    assert payload.contains("\"type\":\"image_url\"")
+    assert payload.contains("\"url\":\"data:image/jpeg;base64,QUJDRA==\"")
+    assert payload.contains("\"role\":\"system\"")
+    assert payload.contains("\"role\":\"user\"")
+    // Whole payload is valid JSON: its string fields decode cleanly.
+    match json_extract_string(payload, "reasoning") {
+        .Some(r) => { assert r == "off" }
+        .None => { assert false }
+    }
+    // Model names containing quotes are JSON-escaped.
+    let quoted: str = build_lm_studio_form_payload("QQ==", "bad\"model")
+    assert quoted.contains("\"model\":\"bad\\\"model\"")
+    // Form payload images are data URLs, not raw chord hints.
+    assert payload.contains("data:image/jpeg;base64,")
+}
+
+// ---------------------------------------------------------------------------
+// LM Studio layer over a stubbed http.Call (no sockets, no LM Studio process)
+// ---------------------------------------------------------------------------
+
+test "LocalCoach.LmStudio sends the blind payload through http.Call and parses VLM form feedback" {
+    let reply_body: str = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"OBSERVATIONS: Fingers are curled and the thumb sits behind the neck.\\nTIP: Relax the wrist and keep fingertips on their tips.\"}}]}"
+    let cfg: http.ClientStubConfig = http.ClientStubConfig.empty().with_route(
+        http.StubRoute.text(http.Method.Post, http.StubMatch.Exact { path: "/api/v1/chat" }, 200u16, reply_body),
+    )
+    provide { http.Client.Stub(move cfg), http.Call.FromClient, LocalCoach.LmStudio } {
+        let rgba: Vec<u8> = synthetic_hand_crop(16u64, 12u64)
+        let reply: FormCheckReply = LocalCoach.check_form_rgba(rgba.view_of(), 16u64, 12u64)
+        assert reply.confident
+        assert contains_fold(reply.observations, "curled")
+        assert contains_fold(reply.observations, "thumb")
+        assert contains_fold(reply.tip, "wrist")
+        assert !contains_fold(reply.tip, "steady the camera")
+
+        assert http.ClientStubCtrl.request_count() == 1u64
+        let reqs: Vec<http.ClientRequest> = http.ClientStubCtrl.requests()
+        assert reqs.len() == 1u64
+        let req: http.ClientRequest = reqs[0u64].clone()
+        assert req.url == "http://127.0.0.1:1234/api/v1/chat"
+        assert req.method == http.Method.Post
+        match req.body {
+            http.ClientBody.Json { data } => {
+                assert data.contains("\"reasoning\":\"off\"")
+                assert data.contains("\"max_tokens\":140")
+                assert data.contains("\"temperature\":0.0")
+                assert data.contains("\"type\":\"image_url\"")
+                assert data.contains("data:image/jpeg;base64,/9j/")
+                assert data.contains("\"role\":\"system\"")
+                assert !data.contains("C major")
+                assert !data.contains("G chord")
+                // The JPEG base64 inside the payload is non-trivial.
+                assert data.len() > 500u64
+            }
+            _ => { assert false }
+        }
+    }
+}
+
+test "LocalCoach.LmStudio falls back to deterministic text on connection errors and non-2xx replies" {
+    let cfg: http.ClientStubConfig = http.ClientStubConfig.empty().with_route(
+        http.StubRoute.err(http.Method.Post, http.StubMatch.Any, http.RequestError.Connect { detail: "connection refused" }),
+    )
+    provide { http.Client.Stub(move cfg), http.Call.FromClient, LocalCoach.LmStudio } {
+        let rgba: Vec<u8> = synthetic_hand_crop(8u64, 8u64)
+        let form: FormCheckReply = LocalCoach.check_form_rgba(rgba.view_of(), 8u64, 8u64)
+        assert !form.confident
+        assert contains_fold(form.observations, "offline")
+        let answer: str = LocalCoach.ask_theory("How does a capo work?", "{}")
+        assert contains_fold(answer, "semitone")
+        let recap: CoachReply = LocalCoach.daily_recap(14u8, "{\"minutes\":30}")
+        assert !recap.from_ai
+        assert contains_fold(recap.summary, "Day 14")
+        assert http.ClientStubCtrl.request_count() == 3u64
+
+        // An incomplete frame fails before any HTTP request is attempted.
+        let bad: FormCheckReply = LocalCoach.check_form_rgba(rgba.view_of(), 9u64, 9u64)
+        assert !bad.confident
+        assert contains_fold(bad.observations, "incomplete")
+        assert http.ClientStubCtrl.request_count() == 3u64
+
+        // HTTP 500 also falls back cleanly.
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.add_route(http.StubRoute.text(http.Method.Post, http.StubMatch.Any, 500u16, "{\"error\":\"model not loaded\"}"))
+        let failed_form: FormCheckReply = LocalCoach.check_form_rgba(rgba.view_of(), 8u64, 8u64)
+        assert !failed_form.confident
+        assert contains_fold(failed_form.observations, "offline")
+        assert http.ClientStubCtrl.request_count() == 4u64
+    }
+}
+
+test "LocalCoach.LmStudio parses theory answers and JSON daily recaps from LM Studio" {
+    let cfg: http.ClientStubConfig = http.ClientStubConfig.empty()
+    provide { http.Client.Stub(move cfg), http.Call.FromClient, LocalCoach.LmStudio } {
+        // Theory answer.
+        http.ClientStubCtrl.add_route(http.StubRoute.text(
+            http.Method.Post,
+            http.StubMatch.Exact { path: "/api/v1/chat" },
+            200u16,
+            "{\"choices\":[{\"message\":{\"content\":\"A capo raises every shape by one semitone per fret.\"}}]}",
+        ))
+        let answer: str = LocalCoach.ask_theory("How does a capo work?", "{\"capo\":2}")
+        assert answer == "A capo raises every shape by one semitone per fret."
+        assert http.ClientStubCtrl.request_count() == 1u64
+
+        // Recap JSON nested inside the assistant `content` string.
+        http.ClientStubCtrl.clear_routes()
+        let inner: str = "{\"summary\":\"Day 14 done: clean capo changes.\",\"one_win\":\"You played the whole chorus without stopping.\",\"one_fix\":\"Slow the change to fifty percent.\"}"
+        let content_field: str = std.json.encode<str>(inner)
+        let wrapped: str = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":${content_field}}}]}"
+        http.ClientStubCtrl.add_route(http.StubRoute.text(http.Method.Post, http.StubMatch.Any, 200u16, wrapped))
+        let recap: CoachReply = LocalCoach.daily_recap(14u8, "{\"minutes\":30}")
+        assert recap.from_ai
+        assert recap.summary == "Day 14 done: clean capo changes."
+        assert recap.one_win == "You played the whole chorus without stopping."
+        assert recap.one_fix == "Slow the change to fifty percent."
+        assert http.ClientStubCtrl.request_count() == 2u64
+
+        // A reply that is not valid recap JSON falls back to the deterministic recap.
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.add_route(http.StubRoute.text(
+            http.Method.Post,
+            http.StubMatch.Any,
+            200u16,
+            "{\"choices\":[{\"message\":{\"content\":\"I am not sure what to say.\"}}]}",
+        ))
+        let fallback: CoachReply = LocalCoach.daily_recap(14u8, "{\"minutes\":30}")
+        assert !fallback.from_ai
+        assert contains_fold(fallback.summary, "Day 14")
+        assert http.ClientStubCtrl.request_count() == 3u64
+    }
+}

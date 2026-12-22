@@ -1,0 +1,2505 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Blood Language — Deep-Dive Technical Guide (v0.0.19)</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --bg-subtle: #f7f7f9;
+      --bg-elevated: #ffffff;
+      --bg-code: #f4f5f8;
+      --bg-code-header: #ebedf2;
+      --border: #e2e5ec;
+      --border-strong: #cdd2df;
+      --text: #14171f;
+      --text-muted: #52596b;
+      --text-soft: #737b8f;
+      --accent: #be123c;
+      --accent-hover: #9f1239;
+      --accent-soft: rgba(190, 18, 60, 0.09);
+      --accent-border: rgba(190, 18, 60, 0.28);
+      --ok: #0f766e;
+      --ok-soft: rgba(15, 118, 110, 0.1);
+      --warn: #b45309;
+      --warn-soft: rgba(180, 83, 9, 0.1);
+      --warn-border: rgba(180, 83, 9, 0.32);
+      --info: #1d4ed8;
+      --info-soft: rgba(29, 78, 216, 0.09);
+      --info-border: rgba(29, 78, 216, 0.25);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.07);
+      /* Syntax tokens (light) */
+      --syn-kw: #b91c1c;
+      --syn-ty: #0f766e;
+      --syn-fn: #1d4ed8;
+      --syn-str: #15803d;
+      --syn-num: #9333ea;
+      --syn-cmt: #737b8f;
+      --syn-attr: #c2410c;
+      --syn-op: #475569;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0c0e14;
+      --bg-subtle: #12151f;
+      --bg-elevated: #161a26;
+      --bg-code: #0f121b;
+      --bg-code-header: #171c29;
+      --border: #23293a;
+      --border-strong: #323a52;
+      --text: #eef1f7;
+      --text-muted: #a1abc2;
+      --text-soft: #76819c;
+      --accent: #f43f5e;
+      --accent-hover: #fb7185;
+      --accent-soft: rgba(244, 63, 94, 0.14);
+      --accent-border: rgba(244, 63, 94, 0.34);
+      --ok: #2dd4bf;
+      --ok-soft: rgba(45, 212, 191, 0.12);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.12);
+      --warn-border: rgba(251, 191, 36, 0.34);
+      --info: #60a5fa;
+      --info-soft: rgba(96, 165, 250, 0.12);
+      --info-border: rgba(96, 165, 250, 0.3);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.45);
+      /* Syntax tokens (dark) */
+      --syn-kw: #fb7185;
+      --syn-ty: #2dd4bf;
+      --syn-fn: #7dd3fc;
+      --syn-str: #86efac;
+      --syn-num: #d8b4fe;
+      --syn-cmt: #64748b;
+      --syn-attr: #fdba74;
+      --syn-op: #94a3b8;
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      font-size: 15.5px;
+    }
+
+    code, pre, kbd {
+      font-family: "SF Mono", "JetBrains Mono", "Fira Code", ui-monospace, Menlo, Consolas, monospace;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    a:hover { text-decoration: underline; }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--bg) 88%, transparent);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 12px 24px 0;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #e11d48 0%, #881337 100%);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.04em;
+      box-shadow: 0 4px 12px rgba(225, 29, 72, 0.35);
+      flex-shrink: 0;
+    }
+
+    .brand-text h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-text p {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+
+    .badge-neutral {
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+
+    .badge-warn {
+      background: var(--warn-soft);
+      color: var(--warn);
+      border: 1px solid var(--warn-border);
+    }
+
+    .badge-ok {
+      background: var(--ok-soft);
+      color: var(--ok);
+      border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent);
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .kbd-hint {
+      font-size: 12px;
+      color: var(--text-soft);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    kbd {
+      font-size: 11px;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    .theme-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    }
+
+    .theme-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-subtle);
+    }
+
+    /* Tabs */
+    .tab-bar {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      margin: 0 -4px;
+      padding: 0 4px;
+    }
+    .tab-bar::-webkit-scrollbar { display: none; }
+
+    .tab-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 10px 13px 11px;
+      cursor: pointer;
+      white-space: nowrap;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border-radius: 8px 8px 0 0;
+      transition: color 0.15s, background 0.15s;
+    }
+
+    .tab-btn:hover {
+      color: var(--text);
+      background: var(--bg-subtle);
+    }
+
+    .tab-btn .tab-num {
+      font-size: 11px;
+      font-weight: 700;
+      width: 19px;
+      height: 19px;
+      border-radius: 5px;
+      display: inline-grid;
+      place-items: center;
+      background: var(--bg-subtle);
+      color: var(--text-soft);
+      border: 1px solid var(--border);
+    }
+
+    .tab-btn[aria-selected="true"] {
+      color: var(--accent);
+    }
+
+    .tab-btn[aria-selected="true"] .tab-num {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    .tab-btn[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 0;
+      height: 2.5px;
+      border-radius: 2px 2px 0 0;
+      background: var(--accent);
+    }
+
+    /* Main Content */
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 32px 24px 80px;
+    }
+
+    .tab-panel {
+      display: none;
+      animation: fadeIn 0.18s ease-out;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Typography */
+    .section-hero {
+      margin-bottom: 28px;
+      padding-bottom: 22px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section-eyebrow {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+
+    .section-hero h2 {
+      margin: 0 0 10px;
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+    }
+
+    .section-hero .lead {
+      margin: 0;
+      font-size: 16.5px;
+      color: var(--text-muted);
+      max-width: 820px;
+      line-height: 1.6;
+    }
+
+    h3 {
+      margin: 34px 0 12px;
+      font-size: 20px;
+      font-weight: 750;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    h4 {
+      margin: 22px 0 8px;
+      font-size: 15.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    p { margin: 0 0 14px; }
+
+    ul, ol {
+      margin: 0 0 16px;
+      padding-left: 22px;
+    }
+    li { margin-bottom: 6px; }
+
+    p code, li code, td code, th code, h3 code, h4 code {
+      font-size: 0.87em;
+      padding: 1.5px 5.5px;
+      border-radius: 5px;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    /* Callouts */
+    .callout {
+      padding: 16px 18px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      margin: 20px 0;
+    }
+
+    .callout-title {
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+
+    .callout-warn {
+      background: var(--warn-soft);
+      border-color: var(--warn-border);
+    }
+    .callout-warn .callout-title { color: var(--warn); }
+
+    .callout-accent {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+    .callout-accent .callout-title { color: var(--accent); }
+
+    .callout-info {
+      background: var(--info-soft);
+      border-color: var(--info-border);
+    }
+    .callout-info .callout-title { color: var(--info); }
+
+    /* Cards & Grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin: 18px 0;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin: 18px 0;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin: 18px 0;
+    }
+
+    .card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .card h4 {
+      margin: 0 0 8px;
+      font-size: 15px;
+    }
+
+    .card p {
+      font-size: 14px;
+      color: var(--text-muted);
+      margin: 0;
+    }
+
+    .stat-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+
+    .stat-val {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--accent);
+      line-height: 1.15;
+    }
+
+    .stat-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      margin-top: 4px;
+    }
+
+    .stat-sub {
+      font-size: 12px;
+      color: var(--text-soft);
+      margin-top: 2px;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      margin: 18px 0;
+      background: var(--bg-elevated);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.8px;
+      text-align: left;
+    }
+
+    th {
+      background: var(--bg-subtle);
+      color: var(--text);
+      font-weight: 700;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--text-muted);
+    }
+
+    td strong { color: var(--text); }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: color-mix(in srgb, var(--bg-subtle) 55%, transparent); }
+
+    /* Code Blocks & Side-by-Side Comparison */
+    .code-pair {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin: 14px 0 22px;
+    }
+
+    .code-block {
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      overflow: hidden;
+      background: var(--bg-code);
+      margin: 14px 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .code-pair .code-block {
+      margin: 0;
+    }
+
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      background: var(--bg-code-header);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .code-lang {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .dot-blood { background: var(--accent); }
+    .dot-js { background: #eab308; }
+    .dot-rust { background: #ea580c; }
+    .dot-sh { background: #22c55e; }
+
+    .copy-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .copy-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .code-block pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--text);
+      flex: 1;
+    }
+
+    .code-block pre code {
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    /* Syntax colors */
+    .tok-kw { color: var(--syn-kw); font-weight: 600; }
+    .tok-ty { color: var(--syn-ty); }
+    .tok-fn { color: var(--syn-fn); }
+    .tok-str { color: var(--syn-str); }
+    .tok-num { color: var(--syn-num); }
+    .tok-cmt { color: var(--syn-cmt); font-style: italic; }
+    .tok-attr { color: var(--syn-attr); font-weight: 600; }
+
+    /* Diagrams */
+    .diagram-box {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      margin: 18px 0;
+      overflow-x: auto;
+    }
+
+    .diagram-caption {
+      font-size: 12.5px;
+      color: var(--text-soft);
+      margin-top: 10px;
+      text-align: center;
+    }
+
+    /* Memory layout bar */
+    .mem-row {
+      display: flex;
+      align-items: stretch;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      overflow: hidden;
+      margin: 10px 0 6px;
+      font-family: "SF Mono", ui-monospace, monospace;
+      font-size: 12.5px;
+    }
+
+    .mem-cell {
+      padding: 12px 10px;
+      text-align: center;
+      border-right: 1px solid var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 3px;
+    }
+    .mem-cell:last-child { border-right: none; }
+    .mem-cell .mem-name { font-weight: 700; color: var(--text); }
+    .mem-cell .mem-size { font-size: 11px; color: var(--text-soft); }
+    .mem-c1 { background: var(--accent-soft); }
+    .mem-c2 { background: var(--info-soft); }
+    .mem-c3 { background: var(--ok-soft); }
+    .mem-c4 { background: var(--warn-soft); }
+
+    /* Package filter */
+    .pkg-toolbar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin: 14px 0 18px;
+    }
+
+    .pkg-search {
+      flex: 1;
+      min-width: 220px;
+      padding: 9px 13px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text);
+      font-size: 14px;
+      font-family: inherit;
+    }
+    .pkg-search:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .pkg-cat-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    .pkg-cat-card h4 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .pkg-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .pkg-list li {
+      margin: 0;
+      font-size: 13.3px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .pkg-list li strong {
+      color: var(--text);
+      font-family: "SF Mono", ui-monospace, monospace;
+      font-size: 12.5px;
+    }
+
+    .pkg-item-hidden { display: none !important; }
+
+    /* Comparison Pill Header */
+    .compare-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 26px 0 8px;
+      flex-wrap: wrap;
+    }
+    .compare-head h4 { margin: 0; font-size: 16px; }
+    .compare-takeaway {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin: 0 0 10px;
+    }
+
+    /* Footer nav */
+    .pager {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      margin-top: 44px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
+    }
+
+    .pager-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text);
+      padding: 12px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+      text-align: left;
+      min-width: 190px;
+      transition: border-color 0.15s, transform 0.1s;
+    }
+    .pager-btn:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+    .pager-btn.next { text-align: right; margin-left: auto; }
+    .pager-btn span { display: block; font-size: 11.5px; color: var(--text-soft); text-transform: uppercase; letter-spacing: 0.05em; }
+    .pager-btn strong { font-size: 14px; color: var(--text); }
+
+    /* Pipeline stages */
+    .pipeline-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 16px 0;
+    }
+    .pipe-stage {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .pipe-stage .pipe-step {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+    .pipe-stage h4 { margin: 0 0 6px; font-size: 14.5px; }
+    .pipe-stage p { font-size: 13px; color: var(--text-muted); margin: 0 0 8px; }
+    .pipe-dirs {
+      font-family: "SF Mono", ui-monospace, monospace;
+      font-size: 11.5px;
+      color: var(--text-soft);
+      line-height: 1.5;
+    }
+
+    @media (max-width: 920px) {
+      .code-pair, .grid-2, .grid-3, .grid-4, .pipeline-grid {
+        grid-template-columns: 1fr;
+      }
+      .kbd-hint { display: none; }
+      .section-hero h2 { font-size: 24px; }
+    }
+  </style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-row">
+      <div class="brand">
+        <div class="logo-mark" aria-hidden="true">Bl</div>
+        <div class="brand-text">
+          <h1>Blood Language Deep Dive <span class="badge">v0.0.19</span></h1>
+          <p>Systems speed, zero GC, zero lifetime annotations, algebraic effects &amp; a 0.2s store-backed compiler</p>
+        </div>
+      </div>
+      <div class="controls">
+        <span class="kbd-hint">Keys <kbd>1</kbd>–<kbd>6</kbd> tabs · <kbd>T</kbd> theme</span>
+        <button id="themeToggle" class="theme-btn" type="button" aria-label="Toggle color theme">
+          <span id="themeIcon">☀️</span> <span id="themeLabel">Light</span>
+        </button>
+      </div>
+    </div>
+
+    <nav class="tab-bar" role="tablist" aria-label="Guide sections">
+      <button class="tab-btn" role="tab" id="tab-big-picture" aria-controls="panel-big-picture" aria-selected="true" data-tab="big-picture">
+        <span class="tab-num">1</span> Big Picture
+      </button>
+      <button class="tab-btn" role="tab" id="tab-vs-js" aria-controls="panel-vs-js" aria-selected="false" data-tab="vs-js">
+        <span class="tab-num">2</span> Blood vs JS / TS
+      </button>
+      <button class="tab-btn" role="tab" id="tab-vs-rust" aria-controls="panel-vs-rust" aria-selected="false" data-tab="vs-rust">
+        <span class="tab-num">3</span> Blood vs Rust
+      </button>
+      <button class="tab-btn" role="tab" id="tab-superpowers" aria-controls="panel-superpowers" aria-selected="false" data-tab="superpowers">
+        <span class="tab-num">4</span> Signature Superpowers
+      </button>
+      <button class="tab-btn" role="tab" id="tab-compiler" aria-controls="panel-compiler" aria-selected="false" data-tab="compiler">
+        <span class="tab-num">5</span> Inside the Compiler
+      </button>
+      <button class="tab-btn" role="tab" id="tab-stdlib-cli" aria-controls="panel-stdlib-cli" aria-selected="false" data-tab="stdlib-cli">
+        <span class="tab-num">6</span> Stdlib, pkg/ &amp; CLI
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- ====================================================================== -->
+  <!-- TAB 1: BIG PICTURE                                                     -->
+  <!-- ====================================================================== -->
+  <section id="panel-big-picture" class="tab-panel active" role="tabpanel" aria-labelledby="tab-big-picture">
+    <div class="section-hero">
+      <div class="section-eyebrow">01 · Overview &amp; Philosophy</div>
+      <h2>What Blood Is &amp; Why It Exists</h2>
+      <p class="lead">
+        Blood (<code>github.com/anomalyco/blood</code>) is a self-hosting systems programming language compiling to native code and WebAssembly. Its core bet is ambitious: give you <strong>Rust-class memory control and speed</strong>, <strong>zero garbage collection</strong>, and <strong>zero lifetime annotations</strong>, while baking in <strong>algebraic effects</strong>, <strong>structured concurrency</strong>, <strong>property testing / model checking</strong>, a <strong>batteries-included ecosystem</strong>, and an <strong>incrementally cached compiler</strong> that checks a 1-line edit in a 3.6M-line repo in ~0.2 seconds.
+      </p>
+    </div>
+
+    <div class="grid-4">
+      <div class="stat-card">
+        <div class="stat-val">~0.2 s</div>
+        <div class="stat-label">Incremental check</div>
+        <div class="stat-sub">1-line edit in Blood's 3.6M LOC compiler</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">0 GC / 0 'a</div>
+        <div class="stat-label">Zero-RC Ownership</div>
+        <div class="stat-sub">Compile-time loans, no lifetime syntax</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">25–27%</div>
+        <div class="stat-label">Smaller WASM (gzip)</div>
+        <div class="stat-sub">vs Rust on 6-workload freestanding duel</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">75+ pkgs</div>
+        <div class="stat-label">Batteries Included</div>
+        <div class="stat-sub">Native GPU UI, SQLite, HTTP/3, TUI, verify</div>
+      </div>
+    </div>
+
+    <h3>The Six Pillars of Blood</h3>
+    <div class="grid-3">
+      <div class="card">
+        <h4>1. Zero-GC, Zero-Lifetime Memory Safety</h4>
+        <p>Every heap buffer (<code>buf&lt;T&gt;</code>, <code>Vec&lt;T&gt;</code>, <code>str</code>) has a single owner—no GC, no hidden reference counts, no CoW. Instead of <code>&amp;'a T</code> lifetime parameters, Blood tracks place <em>origins</em> across loans and offers scoped arenas via <code>provide { std.mem.Arena }</code>.</p>
+      </div>
+      <div class="card">
+        <h4>2. Compile-Time Algebraic Effects</h4>
+        <p>Functions declare side effects in <code>needs { std.sys.Fs }</code> and typed errors in <code>fails { E }</code>. At app roots or tests, <code>provide { std.sys.MemFs }</code> wires implementations statically at compile time—zero virtual dispatch overhead, effortless mocking.</p>
+      </div>
+      <div class="card">
+        <h4>3. Store-Backed Incremental Compiler</h4>
+        <p>Instead of recompiling whole crates from scratch, Blood stores parsed/checked artifacts in a content-addressed store (<code>.blood/store</code>). Both <code>blood check</code> and <code>blood test</code> skip everything whose inputs couldn't have changed.</p>
+      </div>
+      <div class="card">
+        <h4>4. True Structured Concurrency</h4>
+        <p><code>scope</code>, <code>all</code>, <code>race</code>, <code>race_ok</code>, <code>fork</code>, and <code>with_timeout</code> guarantee that child tasks are cancelled and joined before a scope exits. Swap <code>PoolTasks</code> for <code>Tasks.Deterministic</code> + <code>SimClock</code> to test concurrency deterministically.</p>
+      </div>
+      <div class="card">
+        <h4>5. Verification Built Into the Language</h4>
+        <p>Property-based testing with automatic shrinking (<code>std.Tape</code>), built-in fuzzing (<code>--fuzz 30s</code>), replayable <code>bt1_</code> failure tokens, runtime contracts (<code>requires</code>/<code>ensures</code>), allocation budgets (<code>@budget</code>), and finite-state model checking (<code>pkg/verify</code>).</p>
+      </div>
+      <div class="card">
+        <h4>6. One Cohesive, Audited-Capability Repo</h4>
+        <p>Native GPU UI (<code>pkg/ui</code>), terminal UI (<code>pkg/tui</code>), pure-Blood SQLite (<code>pkg/bsqlite</code>), HTTP/1/2/3, Postgres, Redis, Parquet, Audio, Image, and more live in-repo. External dependencies get <strong>zero capabilities and zero FFI</strong> until explicitly granted in <code>package.blood</code>.</p>
+      </div>
+    </div>
+
+    <h3>A 20-Line Taste of Blood</h3>
+    <p>Notice what's <em>missing</em>: no imports, no <code>let mut</code>, no lifetime parameters, no semicolons, no test framework boilerplate, and no mocking library.</p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang"><span class="dot dot-blood"></span> src/app.blood</span>
+        <button class="copy-btn" type="button">Copy</button>
+      </div>
+      <pre><code class="lang-blood">namespace app
+
+fn page_size() -> u64 needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("page_size.txt") ?? ""
+    std.num.parse_u64(text.trim()) ?? 25
+}
+
+fn page_count(rows: u64, per_page: u64) -> u64 requires per_page > 0 {
+    (rows + per_page - 1) / per_page
+}
+
+test "reads page size from an in-memory filesystem" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("page_size.txt", "50\n")?
+        assert page_size() == 50
+    }
+}
+
+test "every row fits on pages (property test)" (seed: u64, mut random: std.Tape) {
+    let rows = random.pick(10_000)
+    let per_page = random.pick(99) + 1
+    assert page_count(rows, per_page) * per_page >= rows
+}</code></pre>
+    </div>
+
+    <h3>Blood's 5 Core Laws</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Law</th>
+            <th>Rule in Plain English</th>
+            <th>What It Looks Like</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. Explicit Ownership</strong></td>
+            <td><code>let</code> is mutable by default. Function params are read borrows unless marked <code>mut</code> or <code>move</code>—and callers repeat <code>mut</code>/<code>move</code> at the call site.</td>
+            <td><code>let n = 1; bump(mut n); consume(move buf)</code></td>
+          </tr>
+          <tr>
+            <td><strong>2. Explicit Failure Rows</strong></td>
+            <td>Return type comes first, then <code>needs { S }</code> and <code>fails { E }</code>. Propagate with <code>?</code>, default with <code>??</code>, handle with <code>try { .. } catch { .. }</code>.</td>
+            <td><code>fn load(p: str) -> str needs { std.sys.Fs } fails { std.sys.IoError }</code></td>
+          </tr>
+          <tr>
+            <td><strong>3. Capability Wiring</strong></td>
+            <td>Nothing touches OS, clock, network, or disk implicitly. Roots (<code>main</code>, <code>test</code>) wire implementations with <code>provide { ... }</code>.</td>
+            <td><code>provide { std.sys.Host } { ... }</code></td>
+          </tr>
+          <tr>
+            <td><strong>4. Dot Paths, No Imports</strong></td>
+            <td>No <code>import</code> / <code>use</code> blocks. Use dotted paths (never <code>::</code>). Only <code>@prelude</code> types (<code>Vec</code>, <code>Map</code>, <code>Option</code>, <code>Result</code>) resolve bare.</td>
+            <td><code>std.num.parse_u64(s)?</code>, <code>.Some(x)</code>, <code>s.len()</code></td>
+          </tr>
+          <tr>
+            <td><strong>5. Safe-by-Default Traps</strong></td>
+            <td>Integer overflow, shifts out of range, division by zero, and out-of-bounds indexing trap in <em>both</em> dev and release builds unless you opt in to <code>@overflow(wrap)</code>.</td>
+            <td><code>@overflow(wrap) fn hash_step(h: u64) -> u64</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout callout-warn">
+      <div class="callout-title">⚠️ Honest Pre-Alpha Caveats (v0.0.19)</div>
+      <ul>
+        <li><strong>No backward compatibility before 1.0:</strong> Syntax, stdlib names (see <code>docs/lexicon.md</code> migrations), and ABI are actively evolving.</li>
+        <li><strong>Ownership checker has known gaps:</strong> Per <code>SECURITY.md</code>, the pre-alpha ownership checker still accepts some unsafe programs. Do not rely on it for untrusted security boundaries yet.</li>
+        <li><strong>Cryptography &amp; TLS are unaudited:</strong> <code>std.crypto</code>, BLAKE3 in <code>std.hash</code>, <code>pkg/tls</code>, <code>pkg/jwt</code>, <code>pkg/bls</code>, <code>pkg/kzg</code>, <code>pkg/secp256k1</code> — <strong>do not use in production</strong>. Terminate TLS with Caddy/nginx/Cloudflare or an audited native library.</li>
+        <li><strong>Hash maps are unseeded by default:</strong> <code>std.Map</code>, <code>std.Set</code>, and <code>std.OrderedMap</code> use a deterministic unseeded hash (fast &amp; comptime-friendly, but vulnerable to HashDoS). Use <code>std.SecureMap&lt;K, V&gt;</code> (SipHash-1-3) for untrusted user/network keys.</li>
+        <li><strong>Platform maturity:</strong> First-class on macOS 15+ Apple Silicon and Linux x86-64-v3 (AVX2) / Linux arm64 (ARMv8.2). Windows 10/11 x86-64 is experimental across 0.x. Set <code>BLOOD_CPU=generic</code> for older CPUs.</li>
+      </ul>
+    </div>
+
+    <div class="pager">
+      <div></div>
+      <button class="pager-btn next" type="button" data-go="vs-js">
+        <span>Next Section →</span>
+        <strong>2. Blood vs JS / TS</strong>
+      </button>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- TAB 2: BLOOD VS JS / TS                                                -->
+  <!-- ====================================================================== -->
+  <section id="panel-vs-js" class="tab-panel" role="tabpanel" aria-labelledby="tab-vs-js">
+    <div class="section-hero">
+      <div class="section-eyebrow">02 · Mental-Model Translation</div>
+      <h2>Blood vs. JavaScript / TypeScript</h2>
+      <p class="lead">
+        Coming from JS/TS, Blood's syntax will feel surprisingly clean and familiar—brace closures, <code>??</code> fallback, string interpolation, trailing blocks, and JSON derives—but underneath it runs with <strong>zero garbage collector</strong>, <strong>checked error rows</strong>, and <strong>compile-time dependency injection</strong>.
+      </p>
+    </div>
+
+    <h3>Side-by-Side Translation Table</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Concept</th>
+            <th>JavaScript / TypeScript</th>
+            <th>Blood (v0.0.19)</th>
+            <th>Key Mental Shift</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Variables &amp; Mutability</strong></td>
+            <td><code>const</code> (immutable binding), <code>let</code> (mutable)</td>
+            <td><code>let</code> (always mutable local); <code>const</code> (compile-time constant)</td>
+            <td>Params are <strong>immutable borrows</strong> by default; only locals created with <code>let</code> are mutable.</td>
+          </tr>
+          <tr>
+            <td><strong>Closures</strong></td>
+            <td>First-class heap closures: <code>xs.filter(x =&gt; x.ok)</code></td>
+            <td>Second-class inline brace closures: <code>xs.filter { x =&gt; x.ok }</code></td>
+            <td>Zero heap allocation for closures, but you <em>cannot</em> store them in a local variable or struct field.</td>
+          </tr>
+          <tr>
+            <td><strong>Errors &amp; Absence</strong></td>
+            <td><code>try/catch</code> (untyped throws), <code>null</code>/<code>undefined</code>, <code>??</code></td>
+            <td><code>Option&lt;T&gt;</code>, checked <code>fails { E }</code>, <code>?</code>, <code>??</code>, <code>try/catch</code></td>
+            <td>Every throwable error is in the function signature; the compiler proves you handled every case.</td>
+          </tr>
+          <tr>
+            <td><strong>DI / Context</strong></td>
+            <td>React Context, constructor injection, Jest mocks</td>
+            <td><code>service</code>, <code>needs { S }</code>, <code>provide { L } { ... }</code></td>
+            <td>Works like typed, compile-time React Context for <em>any</em> function—with zero runtime lookup cost.</td>
+          </tr>
+          <tr>
+            <td><strong>Async &amp; Concurrency</strong></td>
+            <td><code>async/await</code>, <code>Promise.all</code>, <code>Promise.race</code></td>
+            <td><code>scope</code>, <code>all { ... }</code>, <code>race { ... }</code>, <code>fork</code></td>
+            <td>No function coloring (no <code>async</code> keyword), and losers in <code>race</code> are <em>cancelled &amp; joined</em> automatically.</td>
+          </tr>
+          <tr>
+            <td><strong>JSON</strong></td>
+            <td><code>JSON.stringify(x)</code> / <code>JSON.parse(s)</code> (runtime reflection)</td>
+            <td><code>@derive(std.Json)</code> + <code>std.json.encode</code> / <code>decode&lt;T&gt;</code></td>
+            <td>Schema-checked, zero-reflection code generated at compile time; plus zero-copy <code>std.json.Cursor</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Strings</strong></td>
+            <td>UTF-16 immutable GC strings, <code>`hi ${name}`</code>, <code>a + b</code></td>
+            <td>24B UTF-8 SSO <code>str</code>, <code>"hi $name (${n + 1})"</code>, <code>s.push(t)</code></td>
+            <td>Strings &le; 23 bytes live inline on the stack (0 allocs). No <code>+</code> concat; mutate with <code>.push()</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Memory Model</strong></td>
+            <td>V8 / JSC tracing GC, everything shared by reference</td>
+            <td>Zero-RC single ownership, explicit <code>.clone()</code> &amp; <code>move</code></td>
+            <td>Deterministic deallocation, no GC pauses. Passing an object borrows it; storing it needs <code>move</code> or <code>.clone()</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Comparison 1: Mutability & Strings -->
+    <div class="compare-head">
+      <h4>1. Mutability, Strings &amp; Interpolation</h4>
+      <span class="badge badge-neutral">Zero-alloc &le;23B SSO strings</span>
+    </div>
+    <p class="compare-takeaway">In Blood, <code>let</code> is mutable, <code>const</code> is evaluated at compile time, and <code>"hi $name"</code> works in ordinary double quotes (use <code>$$</code> for a literal dollar sign, and <code>r"..."</code> for raw strings).</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-js"></span> TypeScript</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-js">const MAX_ITEMS = 100;
+
+function formatSummary(name: string, count: number): string {
+  let msg = `Hello, ${name}!`;
+  const next = count + 1;
+  msg += ` Item #${next} of ${MAX_ITEMS}`;
+  return msg;
+}</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">const MAX_ITEMS: u64 = 100
+
+pub fn format_summary(name: str, count: u64) -> str {
+    let msg = "Hello, $name!"
+    msg.push(" Item #${count + 1} of $MAX_ITEMS")
+    msg
+}</code></pre>
+      </div>
+    </div>
+
+    <!-- Comparison 2: Closures -->
+    <div class="compare-head">
+      <h4>2. Closures &amp; Trailing Brace Syntax</h4>
+      <span class="badge badge-neutral">Second-class inline closures</span>
+    </div>
+    <p class="compare-takeaway">Blood's canonical closure syntax uses braces <code>{ x =&gt; ... }</code> and drops empty parens on trailing callbacks. Because closures are second-class (cannot escape into variables or struct fields), the compiler avoids heap-allocating closure environments.</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-js"></span> TypeScript</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-js">const scores = [3, 10, 1, 8];
+const top = scores
+  .filter(x =&gt; x &gt;= 5)
+  .sort((a, b) =&gt; b - a);
+
+// First-class: can store in a variable
+const isBig = (x: number) =&gt; x &gt; 5;
+retry(() =&gt; refresh());</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">let scores: Vec&lt;u64&gt; = [3, 10, 1, 8]
+let top = [x for x in scores if x &gt;= 5]
+top.sort_by { a, b =&gt; b.cmp(a) }
+
+// Second-class: pass inline directly at call site
+// (storing a closure in `let` is refused: second_class_closure)
+retry() { refresh() }</code></pre>
+      </div>
+    </div>
+
+    <!-- Comparison 3: Errors & ?? -->
+    <div class="compare-head">
+      <h4>3. Checked Errors, <code>?</code>, <code>??</code> &amp; <code>try / catch</code></h4>
+      <span class="badge badge-neutral">No surprise runtime throws</span>
+    </div>
+    <p class="compare-takeaway">In TS, any function can throw any unknown object. In Blood, failures are statically tracked in <code>fails { ... }</code>. <code>??</code> works on <em>both</em> <code>Option</code> (<code>.None</code>) and failing expressions—and <code>try/catch</code> forces you to handle every declared failure.</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-js"></span> TypeScript</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-js">function parsePort(raw?: string): number {
+  const text = raw ?? "8080";
+  const n = Number(text);
+  if (!Number.isInteger(n) || n &gt; 65535) {
+    throw new Error("Invalid port");
+  }
+  return n;
+}
+
+let port: number;
+try {
+  port = parsePort(process.env.PORT);
+} catch {
+  port = 3000; // catches EVERYTHING blindly
+}</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">@derive(Copy) pub struct BadPort { val: u64 }
+
+fn parse_port(raw: Option&lt;str&gt;) -> u64 fails { std.Malformed, std.Overflow, BadPort } {
+    let text = raw ?? "8080"
+    let n = std.num.parse_u64(text)?
+    if n &gt; 65535 { fail BadPort { val: n } }
+    n
+}
+
+// Exhaustive catch, or one-liner fallback with `??`:
+let port = parse_port(std.sys.Env.var("PORT")) ?? 3000</code></pre>
+      </div>
+    </div>
+
+    <!-- Comparison 4: DI / Context -->
+    <div class="compare-head">
+      <h4>4. <code>needs</code> / <code>provide</code> vs. Dependency Injection &amp; React Context</h4>
+      <span class="badge badge-neutral">Zero-cost compile-time DI</span>
+    </div>
+    <p class="compare-takeaway">Think of <code>needs { S }</code> like a compile-time-verified React Context hook that works in plain functions—no prop drilling, no monkey-patching modules in tests, and zero runtime overhead.</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-js"></span> TypeScript (Manual DI / Context)</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-js">interface Clock { now(): number; }
+
+function isExpired(deadline: number, clock: Clock): boolean {
+  return clock.now() &gt; deadline;
+}
+
+// Test has to thread `clock` through every caller
+test("expired", () =&gt; {
+  const fakeClock = { now: () =&gt; 500 };
+  expect(isExpired(400, fakeClock)).toBe(true);
+});</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood (Services &amp; Layers)</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">fn is_expired(deadline: u64) -> bool needs { std.sys.Clock } {
+    std.sys.Clock.now() &gt; deadline
+}
+
+// Swap the clock anywhere at the root — no plumbing!
+test "expired" {
+    provide { std.sys.Clock.Fixed } {
+        assert !is_expired(100)
+    }
+}</code></pre>
+      </div>
+    </div>
+
+    <!-- Comparison 5: Structured Concurrency -->
+    <div class="compare-head">
+      <h4>5. <code>race</code> / <code>all</code> / <code>scope</code> vs. <code>Promise.race</code> / <code>Promise.all</code></h4>
+      <span class="badge badge-neutral">No leaked background tasks</span>
+    </div>
+    <p class="compare-takeaway">In JS, <code>Promise.race</code> returns the winner while the losing promise keeps running in the background (leaking sockets, timers, or memory unless you manually wire an <code>AbortController</code>). In Blood, <code>race</code> automatically cancels the loser <strong>and waits for it to stop</strong> before returning.</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-js"></span> TypeScript</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-js">// Losing branch keeps running unless you pass AbortSignal
+const source = await Promise.race([
+  sleep(40).then(() =&gt; "primary"),
+  sleep(10).then(() =&gt; "replica"),
+]);
+
+const [user, posts] = await Promise.all([
+  fetchUser(id),
+  fetchPosts(id),
+]);</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">// Loser is cancelled AND joined before `race` returns
+let source = race {
+    { std.tasks.sleep(std.time.millis(40))?; "primary" },
+    { std.tasks.sleep(std.time.millis(10))?; "replica" },
+}
+
+// If either fails, the sibling is cancelled &amp; joined
+let (user, posts) = all {
+    fetch_user(id)?,
+    fetch_posts(id)?,
+}</code></pre>
+      </div>
+    </div>
+
+    <!-- Comparison 6: JSON -->
+    <div class="compare-head">
+      <h4>6. <code>@derive(std.Json)</code> vs. <code>JSON.stringify</code> / Zod</h4>
+      <span class="badge badge-neutral">Compile-time typed codecs</span>
+    </div>
+    <p class="compare-takeaway">Instead of runtime <code>JSON.parse</code> + a separate Zod schema, one <code>@derive(std.Json)</code> generates strict RFC 8259 encoder/decoder functions directly at compile time.</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-js"></span> TypeScript</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-js">type User = { id: number; name: string };
+
+const raw = JSON.stringify({ id: 42, name: "Ada" });
+// Runtime `any` unless you add a validation library (Zod, etc.)
+const parsed = JSON.parse(raw) as User;</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">@derive(std.Json, Eq)
+pub struct User { id: i64, name: str }
+
+let raw = std.json.encode(User { id: 42, name: "Ada" })
+// Strictly validated against `User`; fails `std.json.Bad`
+let parsed = std.json.decode&lt;User&gt;(raw)?</code></pre>
+      </div>
+    </div>
+
+    <div class="pager">
+      <button class="pager-btn" type="button" data-go="big-picture">
+        <span>← Previous</span>
+        <strong>1. Big Picture</strong>
+      </button>
+      <button class="pager-btn next" type="button" data-go="vs-rust">
+        <span>Next Section →</span>
+        <strong>3. Blood vs Rust</strong>
+      </button>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- TAB 3: BLOOD VS RUST                                                   -->
+  <!-- ====================================================================== -->
+  <section id="panel-vs-rust" class="tab-panel" role="tabpanel" aria-labelledby="tab-vs-rust">
+    <div class="section-hero">
+      <div class="section-eyebrow">03 · Systems-to-Systems Comparison</div>
+      <h2>Blood vs. Rust</h2>
+      <p class="lead">
+        Blood shares Rust's core mission—zero-GC, single-owner, native-speed systems programming—but makes radically different ergonomic bets: <strong>no lifetime parameters</strong>, <strong>call-site <code>mut</code>/<code>move</code></strong>, <strong>true linear types</strong> instead of silent <code>Drop</code>, <strong>first-class error rows &amp; algebraic effects</strong>, and <strong>checked arithmetic in release builds</strong>.
+      </p>
+    </div>
+
+    <h3>Mental-Model Translation Table</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Feature</th>
+            <th>Rust</th>
+            <th>Blood (v0.0.19)</th>
+            <th>Why Blood Chose This</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Borrows &amp; Lifetimes</strong></td>
+            <td><code>&amp;'a T</code>, <code>&amp;'a mut T</code>, explicit lifetime bounds</td>
+            <td>Read borrow by default; <code>view T</code> &amp; <code>from { a, b }</code> ceiling</td>
+            <td>Compiler tracks place origins automatically—no viral <code>&lt;'a, 'b&gt;</code> infecting struct/fn signatures.</td>
+          </tr>
+          <tr>
+            <td><strong>Local Mutability</strong></td>
+            <td>Immutable by default; opt-in <code>let mut x</code></td>
+            <td><code>let x</code> is mutable by default (<code>let mut</code> is a syntax error)</td>
+            <td>Parameters are read-borrowed by default; local variables are already single-owner, so mutating them is safe.</td>
+          </tr>
+          <tr>
+            <td><strong>Call-Site Visibility</strong></td>
+            <td><code>bump(&amp;mut n)</code>, implicit move <code>take(x)</code></td>
+            <td><code>bump(mut n)</code>, explicit <code>take(move x)</code> (dot <code>mut</code> auto)</td>
+            <td>You can spot every mutation and ownership transfer just by reading the call site.</td>
+          </tr>
+          <tr>
+            <td><strong>Resource Cleanup</strong></td>
+            <td>Affine types + implicit <code>Drop</code> trait</td>
+            <td><code>linear struct</code> (<code>?Discard</code>) + explicit close + <code>defer</code>/<code>errdefer</code></td>
+            <td><code>Drop</code> can't return errors or require arguments; <code>linear</code> forces callers to explicitly close/commit/rollback.</td>
+          </tr>
+          <tr>
+            <td><strong>Error Handling</strong></td>
+            <td><code>Result&lt;T, E&gt;</code>, <code>thiserror</code> / <code>anyhow</code>, <code>From</code> conversions</td>
+            <td>Checked <code>fails { E1, E2 }</code> union rows, <code>fail .Variant</code>, <code>catch</code></td>
+            <td>Compose functions with different errors cleanly without creating wrapper enums for every module.</td>
+          </tr>
+          <tr>
+            <td><strong>Effects &amp; DI</strong></td>
+            <td>Generic trait bounds <code>&lt;F: Fs, C: Clock&gt;</code> or <code>dyn Trait</code></td>
+            <td><code>service</code>, <code>layer</code>, <code>needs { S }</code>, <code>provide { L }</code></td>
+            <td>Monomorphized at compile time with zero viral generic parameters on intermediate functions.</td>
+          </tr>
+          <tr>
+            <td><strong>Contracts &amp; Refinements</strong></td>
+            <td>Newtype structs + <code>debug_assert!</code></td>
+            <td><code>type Pct = u64 where self &lt;= 100</code>, <code>requires</code>/<code>ensures</code></td>
+            <td>Checks at boundaries AND feeds the BIR prover &amp; LLVM to strip redundant bounds checks inside.</td>
+          </tr>
+          <tr>
+            <td><strong>Modules &amp; Imports</strong></td>
+            <td><code>mod</code>, <code>use foo::bar::Baz;</code>, <code>::</code> paths</td>
+            <td><code>namespace a.b</code>, no imports, <code>.</code> paths, <code>@prelude</code></td>
+            <td>Every symbol's origin is visible at the point of use; zero import-block churn.</td>
+          </tr>
+          <tr>
+            <td><strong>Closures</strong></td>
+            <td><code>Fn</code> / <code>FnMut</code> / <code>FnOnce</code> traits, <code>move ||</code></td>
+            <td>Second-class inline brace closures <code>{ x =&gt; ... }</code></td>
+            <td>No 3-trait closure hierarchy, no borrow-capture puzzles, guaranteed zero heap allocation.</td>
+          </tr>
+          <tr>
+            <td><strong>Integer Overflow</strong></td>
+            <td>Panics in debug, <strong>wraps silently in release</strong></td>
+            <td><strong>Traps in both dev and release</strong>; opt-in <code>@overflow(wrap)</code></td>
+            <td>Prevents silent wrap bugs in production; the BIR prover eliminates checks it can prove safe.</td>
+          </tr>
+          <tr>
+            <td><strong><code>Clone</code> &amp; <code>Copy</code></strong></td>
+            <td><code>#[derive(Copy, Clone)]</code>, custom <code>impl Clone</code></td>
+            <td><code>@derive(Copy)</code>; <code>.clone()</code> is built-in structural (never derived/impl'd)</td>
+            <td>Every non-linear, non-<code>@interior_mut</code> type with cloneable fields is automatically <code>std.Clone</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Rust Comparison 1: Lifetimes vs Views -->
+    <div class="compare-head">
+      <h4>1. Zero-RC Ownership Without <code>'a</code> Lifetime Annotations</h4>
+      <span class="badge badge-neutral">Origin tracking + <code>from { ... }</code></span>
+    </div>
+    <p class="compare-takeaway">In Rust, returning a reference tied to inputs requires lifetime parameters. In Blood, returning <code>view str</code> automatically inherits the origins of its inputs—and when you want to state an explicit ceiling, you write <code>from { a, b }</code> naming the parameters themselves.</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-rust"></span> Rust</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-rust">fn longer&lt;'a&gt;(a: &amp;'a str, b: &amp;'a str) -&gt; &amp;'a str {
+    if a.len() &gt;= b.len() { a } else { b }
+}
+
+struct LineRef&lt;'a&gt; {
+    head: &amp;'a str,
+}
+
+fn demo() {
+    let mut v = vec![1, 2, 3];
+    let first = &amp;v[0]; // borrow starts
+    assert_eq!(*first, 1); // NLL ends borrow here
+    v.push(4);
+}</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">fn longer(a: str, b: str) -> view str from { a, b } {
+    if a.len() &gt;= b.len() { a } else { b }
+}
+
+struct LineRef {
+    head: view str
+}
+
+fn demo() {
+    let v: Vec&lt;u64&gt; = [1, 2, 3]
+    let first = v[0]      // view borrows v
+    assert first == 1     // loan ends at last use
+    v.push(4)             // v is writable again
+}</code></pre>
+      </div>
+    </div>
+
+    <!-- Rust Comparison 2: Linear Types vs Drop -->
+    <div class="compare-head">
+      <h4>2. <code>linear</code> Types (<code>?Discard</code>) vs. <code>Drop</code></h4>
+      <span class="badge badge-neutral">Must-consume-once resources</span>
+    </div>
+    <p class="compare-takeaway">Rust's <code>Drop::drop(&amp;mut self)</code> can't fail with an error, and you can accidentally forget to commit a transaction or ignore a close error. Blood's <code>linear struct</code> cannot be silently dropped—every path (normal or error) must explicitly consume it, aided by <code>defer</code> and <code>errdefer</code>.</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-rust"></span> Rust (RAII Drop)</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-rust">fn write_file(path: &amp;str, data: &amp;[u8]) -&gt; io::Result&lt;()&gt; {
+    let mut f = File::create(path)?;
+    f.write_all(data)?;
+    // `f` is dropped silently; close() errors are swallowed
+    // unless you remember to call sync_all() / close manually.
+    Ok(())
+}</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood (Linear Handle + defer)</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">fn write_file(path: str, data: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd: std.os.Fd = std.sys.Fs.open(path, .Truncate)?
+    // Leaving `fd` unconsumed is a compile error: linear_not_consumed
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, data)?
+}</code></pre>
+      </div>
+    </div>
+
+    <!-- Rust Comparison 3: Checked fails rows vs Result -->
+    <div class="compare-head">
+      <h4>3. Checked <code>fails { E }</code> Rows vs. <code>Result&lt;T, E&gt;</code></h4>
+      <span class="badge badge-neutral">Composable union error rows</span>
+    </div>
+    <p class="compare-takeaway">In Rust, calling two functions with different error types means writing a custom enum + <code>From</code> impls (or erasing types with <code>anyhow</code>). In Blood, <code>fails { A, B }</code> is an open-composable set of concrete error types that narrow as you catch them.</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-rust"></span> Rust</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-rust">#[derive(thiserror::Error, Debug)]
+enum LoadErr {
+    #[error(transparent)] Io(#[from] std::io::Error),
+    #[error(transparent)] Parse(#[from] std::num::ParseIntError),
+}
+
+fn read_limit(path: &amp;str) -&gt; Result&lt;u64, LoadErr&gt; {
+    let text = std::fs::read_to_string(path)?;
+    Ok(text.trim().parse::&lt;u64&gt;()?)
+}</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">// No wrapper enum, no From impls — just list the error row
+fn read_limit(path: str) -> u64
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.Overflow }
+{
+    let text = std.sys.Fs.read_text(path)?
+    std.num.parse_u64(text.trim())?
+}</code></pre>
+      </div>
+    </div>
+
+    <!-- Rust Comparison 4: Services vs Generic Trait Bounds -->
+    <div class="compare-head">
+      <h4>4. Services &amp; Layers vs. Generic Trait Injection</h4>
+      <span class="badge badge-neutral">Compile-time effects, zero viral generics</span>
+    </div>
+    <p class="compare-takeaway">In Rust, making code testable without <code>dyn Trait</code> overhead forces generic parameters (<code>fn sync&lt;F: Fs, C: Clock&gt;(fs: &amp;F, clk: &amp;C)</code>) up the entire call stack. Blood's <code>needs</code> tracks effects cleanly while still compiling to direct static calls.</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-rust"></span> Rust</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-rust">trait Clock { fn now(&amp;self) -&gt; u64; }
+trait Store { fn save(&amp;self, ts: u64); }
+
+fn record&lt;C: Clock, S: Store&gt;(c: &amp;C, s: &amp;S) {
+    s.save(c.now());
+}</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">pub service Store { fn save(ts: u64) }
+
+fn record() needs { std.sys.Clock, Store } {
+    Store.save(std.sys.Clock.now())
+}</code></pre>
+      </div>
+    </div>
+
+    <!-- Rust Comparison 5: Refinements & Contracts -->
+    <div class="compare-head">
+      <h4>5. Refinement <code>where</code> Types &amp; <code>requires</code>/<code>ensures</code></h4>
+      <span class="badge badge-neutral">Contracts that guide the optimizer</span>
+    </div>
+    <p class="compare-takeaway">Blood bakes refinement types and pre/post-conditions into the language. Failing contracts trap with caller/callee blame, AND the compiler's BIR prover uses them to eliminate bounds and overflow checks inside the function body.</p>
+    <div class="code-pair">
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-rust"></span> Rust (Newtype Pattern)</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-rust">#[derive(Copy, Clone)]
+pub struct Percent(u64);
+impl Percent {
+    pub fn check(n: u64) -&gt; Option&lt;Self&gt; {
+        (n &lt;= 100).then_some(Self(n))
+    }
+}
+
+fn slice_sum(xs: &amp;[u64], at: usize, end: usize) -&gt; u64 {
+    assert!(at &lt;= end &amp;&amp; end &lt;= xs.len());
+    xs[at..end].iter().sum()
+}</code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-lang"><span class="dot dot-blood"></span> Blood</span><button class="copy-btn" type="button">Copy</button></div>
+        <pre><code class="lang-blood">pub type Percent = u64 where self &lt;= 100
+// Percent(80) proved statically; Percent.check(n) -&gt; Option
+
+fn slice_sum(xs: [u64], at: u64, end: u64) -> u64
+    requires at &lt;= end &amp;&amp; end &lt;= xs.len()
+    ensures { r =&gt; r &gt;= 0 }
+{
+    let acc: u64 = 0
+    for i in at..end { acc += xs[i] } // prover drops bounds check!
+    acc
+}</code></pre>
+      </div>
+    </div>
+
+    <div class="pager">
+      <button class="pager-btn" type="button" data-go="vs-js">
+        <span>← Previous</span>
+        <strong>2. Blood vs JS / TS</strong>
+      </button>
+      <button class="pager-btn next" type="button" data-go="superpowers">
+        <span>Next Section →</span>
+        <strong>4. Signature Superpowers</strong>
+      </button>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- TAB 4: SIGNATURE SUPERPOWERS                                           -->
+  <!-- ====================================================================== -->
+  <section id="panel-superpowers" class="tab-panel" role="tabpanel" aria-labelledby="tab-superpowers">
+    <div class="section-hero">
+      <div class="section-eyebrow">04 · Deep Walkthrough</div>
+      <h2>Blood's Signature Superpowers</h2>
+      <p class="lead">
+        Five features that work together to make Blood feel unlike anything else in systems programming: compile-time algebraic effects, lifetime-free ownership with scoped arenas, contracts &amp; allocation budgets, structured concurrency, and built-in formal/property verification.
+      </p>
+    </div>
+
+    <!-- Superpower 1 -->
+    <h3>1. Services, Layers &amp; <code>provide</code> (Compile-Time Algebraic Effects)</h3>
+    <p>
+      Every capability that touches the outside world—files, clocks, sockets, randomness, SQLite, HTTP, even memory arenas—is modeled as a <code>service</code>. A <code>layer</code> implements one (or wraps another). Inside a single <code>provide { ... }</code> block, the compiler <strong>topologically sorts</strong> dependencies in any order, chains wrapping middleware left-to-right, and tears down stateful layers in strict LIFO order.
+    </p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang"><span class="dot dot-blood"></span> Services, Wrapping Layers &amp; Zero-Socket HTTP Tests</span>
+        <button class="copy-btn" type="button">Copy</button>
+      </div>
+      <pre><code class="lang-blood">namespace demo.api
+
+@derive(std.Json, Eq, Show)
+pub struct User { id: i64, name: str }
+
+// @derive(http.Api) generates router (Users.App) AND typed client (Users.Client)!
+@derive(http.Api)
+pub service Users {
+    @http.get(path: "/users/{id}")
+    fn get(id: i64) -> User
+}
+
+pub layer Users.Live: Users {
+    fn get(id: i64) -> User { User { id, name: "Ada" } }
+}
+
+// A wrapping layer overrides one op and delegates the rest via `..`
+pub layer Users.Audit: Users needs { Users, std.sys.Clock } {
+    fn get(id: i64) -> User {
+        let _ts = std.sys.Clock.now()
+        Users.get(id)
+    }
+    ..
+}
+
+// Test the entire HTTP router + JSON codec + audit wrapper with ZERO sockets!
+test "round-trip HTTP client &amp; server in memory" {
+    provide { std.sys.Clock.Fixed, Users.Live, Users.Audit, Users.App, http.Call.Loopback } {
+        let u = Users.Client { base: "http://local" }.get(42)?
+        assert u.name == "Ada"
+    }
+}</code></pre>
+    </div>
+
+    <div class="callout callout-info">
+      <div class="callout-title">Test Layers Ready Out of the Box</div>
+      <p>
+        Swap real host capabilities in one line: <code>std.sys.MemFs</code> (in-memory filesystem), <code>std.sys.Clock.Fixed</code> / <code>Clock.Test</code>, <code>std.sys.Env.Test</code>, <code>std.sys.Stdio.Capture</code>, <code>std.sys.Random.Fixed</code>, <code>std.tasks.Tasks.Deterministic</code> + <code>SimClock</code>, <code>sql.sqlite.Memory</code>, <code>http.Call.Loopback</code>, and <code>std.sim.NetEnv</code> (in-memory sockets).
+      </p>
+    </div>
+
+    <!-- Superpower 2 -->
+    <h3>2. Ownership, <code>view</code>, <code>linear</code> Types &amp; Scoped Arenas</h3>
+    <p>
+      Blood enforces "one writer or many readers" using <strong>origin tracking</strong> instead of lifetime parameters. A <code>view T</code> is a zero-cost read borrow whose loan ends automatically at its last use. For resources that must never be leaked (file descriptors, tasks, mutexes, DB handles), <code>linear struct</code> seals construction to the owning namespace and refuses compilation unless consumed exactly once. And when you want blazing-fast bump allocation for temporary slices, <code>provide { std.mem.Arena }</code> statically guarantees no arena slice can ever escape the block (<code>region_escape_return</code> / <code>region_escape_assign</code>).
+    </p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang"><span class="dot dot-blood"></span> Linear Handles, Views, and Escape-Proof Arenas</span>
+        <button class="copy-btn" type="button">Copy</button>
+      </div>
+      <pre><code class="lang-blood">namespace demo.mem
+
+// 1. Sealed linear resource — callers CANNOT silently drop it
+pub linear struct Tx { priv id: u64 }
+
+pub fn Tx.begin() -> Tx { Tx { id: 1 } }
+pub fn Tx.commit(move tx: Tx) { let Tx { id: _ } = move tx }
+pub fn Tx.rollback(move tx: Tx) { let Tx { id: _ } = move tx }
+
+// 2. Scoped Arena — bump-allocated slices that CANNOT escape the block
+pub fn scratch_sum(n: u64) -> u64 {
+    provide { std.mem.Arena } {
+        let xs = std.slice.new&lt;u64&gt;(n, 2) // allocated in arena (0 heap_allocs!)
+        let total: u64 = 0
+        for i in 0..xs.len() { total += xs[i] }
+        total // returning a scalar is fine; returning `xs` is a compile error!
+    }
+}
+
+// 3. Returning a zero-copy view without `'a` lifetime syntax
+pub fn first_word(line: str) -> view str from { line } {
+    let i = line.find(" ") ?? line.len()
+    line[0..i]
+}</code></pre>
+    </div>
+
+    <!-- Superpower 3 -->
+    <h3>3. Refinement Types (<code>where</code>), Contracts &amp; <code>@budget</code></h3>
+    <p>
+      Blood lets you express domain invariants directly in types (<code>where</code>), function contracts (<code>requires</code> / <code>ensures</code>), and hard performance ceilings (<code>@budget</code>). A <code>@budget</code> test wrapper literally fails with <code>heap_budget_exceeded</code> or <code>buffer_copy_budget_exceeded</code> at the exact offending allocation—so zero-allocation hot paths stay zero-allocation forever.
+    </p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang"><span class="dot dot-blood"></span> Refinements, Contracts &amp; Zero-Allocation Budgets</span>
+        <button class="copy-btn" type="button">Copy</button>
+      </div>
+      <pre><code class="lang-blood">namespace demo.contracts
+
+pub type Port = u64 where self &gt;= 1 &amp;&amp; self &lt;= 65535
+
+pub fn parse_port(n: u64) -> Option&lt;Port&gt; {
+    Port.check(n) // returns .Some(Port) or .None without trapping
+}
+
+pub fn count_ascii_spaces(data: [u8], at: u64, end: u64) -> u64
+    requires at &lt;= end &amp;&amp; end &lt;= data.len()
+    ensures { n =&gt; n &lt;= end - at }
+{
+    let count: u64 = 0
+    for i in at..end {
+        if data[i] == ' ' { count += 1 }
+    }
+    count
+}
+
+// Put @budget on a test wrapper (never on a hot leaf, as it prevents inlining).
+// Arena allocations inside `provide { std.mem.Arena }` don't count against heap_allocs.
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn check_zero_alloc(buf: [u8]) -> u64 {
+    count_ascii_spaces(buf, 0, buf.len())
+}
+
+test "space counter allocates zero bytes" {
+    assert check_zero_alloc(b"a b c d") == 3
+}</code></pre>
+    </div>
+
+    <!-- Superpower 4 -->
+    <h3>4. Structured Concurrency &amp; Deterministic Simulation</h3>
+    <p>
+      Concurrency in Blood needs <code>std.tasks.Tasks</code>. In production you provide <code>std.tasks.PoolTasks</code> (OS thread pool with work stealing); in tests you provide <code>std.tasks.Tasks.Deterministic</code> + <code>std.tasks.SimClock</code> so timeouts, races, and sleeps execute in virtual time with zero flakiness. Every forked task is a <strong>linear</strong> <code>Task&lt;T, E&gt;</code> that must be joined or cancelled, and <code>scope</code> guarantees no task outlives its parent block.
+    </p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang"><span class="dot dot-blood"></span> Scopes, Races, Timeouts, Cancellation &amp; Parallel Chunks</span>
+        <button class="copy-btn" type="button">Copy</button>
+      </div>
+      <pre><code class="lang-blood">namespace demo.conc
+
+fn fetch_with_hedge() -> str needs { std.tasks.Tasks } fails { std.tasks.Timeout, std.tasks.Cancelled } {
+    with_timeout(std.time.millis(100)) {
+        // First result wins; losing branch is cancelled &amp; joined before return
+        race {
+            { std.tasks.sleep(std.time.millis(40))?; "primary" },
+            { std.tasks.sleep(std.time.millis(10))?; "replica" },
+        }
+    }
+}
+
+test "deterministic virtual-time race (runs in &lt;1ms, never flakes)" {
+    provide { std.tasks.Tasks.Deterministic } {
+        assert fetch_with_hedge()? == "replica"
+    }
+}
+
+// Scoped fork with concurrency cap + explicit linear Task handling
+fn batch_work(items: [u64]) -> Vec&lt;u64&gt; needs { std.tasks.Tasks } {
+    scope(max_concurrency = 4) {
+        std.tasks.par_map(items) { x =&gt; x * x }
+    }
+}</code></pre>
+    </div>
+
+    <!-- Superpower 5 -->
+    <h3>5. Built-In Testing: Property Shrinking, Fuzzing &amp; Model Checking</h3>
+    <p>
+      Testing isn't an afterthought in Blood—it's woven straight into the compiler and VM:
+    </p>
+    <div class="grid-2">
+      <div class="card">
+        <h4>Property Testing + Automatic Shrinking (<code>std.Tape</code>)</h4>
+        <p>Add <code>(seed: u64, mut random: std.Tape)</code> to any <code>test</code> block. <code>blood test</code> runs seeds <code>0..7</code> by default, sweeps with <code>--seeds 0:1000</code>, or fuzzes with <code>--fuzz 30s</code>. On failure it shrinks the tape to a minimal counterexample and prints a replayable <code>bt1_...</code> token for <code>blood test --replay</code>.</p>
+      </div>
+      <div class="card">
+        <h4>Model Checking &amp; Linearizability (<code>pkg/verify</code>)</h4>
+        <p>Implement <code>Model&lt;S, A&gt;</code> (<code>init</code>, <code>actions</code>, <code>step</code>, <code>check</code>) and run <code>sp.explore()</code> to exhaustively check every reachable state, <code>sp.liveness()</code> for temporal properties, <code>sp.conform(sut)</code> to test real code against your spec, <code>sp.linearizable()</code> for concurrent objects, and <code>verify.breaks(mutant, ...)</code> for mutation testing.</p>
+      </div>
+    </div>
+
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang"><span class="dot dot-blood"></span> Property Shrinking + pkg/verify Exhaustive Model Check</span>
+        <button class="copy-btn" type="button">Copy</button>
+      </div>
+      <pre><code class="lang-blood">namespace demo.verify_example
+
+// 1. Property test with automatic shrinking &amp; bt1_ replay token
+test "zigzag round-trips every u64" {
+    verify.property(seed: 494, trials: 200) { mut t =&gt;
+        let bits = t.draw&lt;u64&gt;()
+        zigzag_decode(zigzag_encode(bits)) == bits
+    }
+}
+
+// 2. Finite-state model checking: proves invariant across ALL reachable states
+@derive(Copy, Eq, std.Hash) struct CounterState { val: u64 }
+@derive(Copy, Eq) enum CounterAct { Inc, Dec }
+
+struct CounterModel {}
+impl verify.Model&lt;CounterState, CounterAct&gt; for CounterModel {
+    fn init(m: CounterModel) -> CounterState { CounterState { val: 0 } }
+    fn actions(m: CounterModel, s: CounterState) -> Vec&lt;CounterAct&gt; { [.Inc, .Dec] }
+    fn step(m: CounterModel, s: CounterState, a: CounterAct) -> Option&lt;CounterState&gt; {
+        match a {
+            .Inc if s.val &lt; 5 =&gt; .Some(CounterState { val: s.val + 1 }),
+            .Dec if s.val &gt; 0 =&gt; .Some(CounterState { val: s.val - 1 }),
+            _ =&gt; .None,
+        }
+    }
+    fn check(m: CounterModel, s: CounterState) -> bool { s.val &lt;= 5 }
+}
+
+test "counter never exceeds cap in any reachable state" {
+    let sp = verify.spec&lt;CounterModel, CounterState, CounterAct&gt;(CounterModel {})
+    sp.explore() // asserts Verdict.Proved!
+}</code></pre>
+    </div>
+
+    <div class="pager">
+      <button class="pager-btn" type="button" data-go="vs-rust">
+        <span>← Previous</span>
+        <strong>3. Blood vs Rust</strong>
+      </button>
+      <button class="pager-btn next" type="button" data-go="compiler">
+        <span>Next Section →</span>
+        <strong>5. Inside the Compiler</strong>
+      </button>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- TAB 5: INSIDE THE COMPILER                                             -->
+  <!-- ====================================================================== -->
+  <section id="panel-compiler" class="tab-panel" role="tabpanel" aria-labelledby="tab-compiler">
+    <div class="section-hero">
+      <div class="section-eyebrow">05 · Architecture &amp; Internals</div>
+      <h2>Inside the Blood Compiler</h2>
+      <p class="lead">
+        Blood's compiler is <strong>self-hosting</strong> (written in Blood under <code>compiler/</code>) and built around a content-addressed incremental database (<code>store_v2</code> + <code>query</code> v2), a custom SSA intermediate representation (<strong>BIR</strong>), a pure-Blood certificate-checking verifier (<strong>prove</strong>), and <strong>three execution backends</strong> (LLVM, direct native dev, and a fast VM).
+      </p>
+    </div>
+
+    <h3>1. Why a 1-Line Edit in 3.6M LOC Checks in ~0.2 Seconds</h3>
+    <p>
+      Traditional compilers (like <code>rustc</code> or <code>clang</code>) compile whole crates or translation units from disk every time. Blood instead backs your workspace with a persistent, content-addressed store in <code>.blood/store</code>:
+    </p>
+    <div class="grid-3">
+      <div class="card">
+        <h4>Content-Addressed Page Forest (<code>store_v2</code>)</h4>
+        <p>Every source file, parsed definition, and catalog entry lives in immutable content-addressed pages (<code>Forest</code> + WAL + <code>Snapshot</code>). On each command, Blood hashes edited files and computes an exact <strong>delta</strong> between snapshots—never re-ingesting untouched definitions.</p>
+      </div>
+      <div class="card">
+        <h4>Fine-Grained Query Engine (<code>query</code> v2)</h4>
+        <p>Compilation is decomposed into per-definition phases (<code>Expand</code>, <code>Contract</code>, <code>Check</code>, <code>Access</code>, <code>Verify</code>, <code>Emit</code>, <code>Bake</code>, <code>Instance</code>, <code>Link</code>, <code>Test</code>). Each producer records the exact <code>CandidateBucket</code>s and digests it observed. If a function's <em>body</em> changes while its <em>signature</em> (<code>Contract</code>) digest stays identical, <strong>zero callers are re-checked</strong>.</p>
+      </div>
+      <div class="card">
+        <h4>Prebuilt <code>std-store</code> + Cached Test Verdicts</h4>
+        <p><code>blood</code> ships with a precompiled, pre-verified <code>std-store</code> (<code>sysroot.k2</code>) beside the binary so projects never compile <code>std</code>. And because <code>Test</code> is itself a query product, <code>blood test</code> skips every test whose reachable digests didn't change!</p>
+      </div>
+    </div>
+
+    <h3>2. The Compilation Pipeline</h3>
+    <div class="diagram-box">
+      <svg viewBox="0 0 1060 235" width="100%" role="img" aria-label="Blood compiler pipeline diagram">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" opacity="0.65"/>
+          </marker>
+        </defs>
+        <g style="color: var(--text-muted)">
+          <!-- Store bar underneath -->
+          <rect x="16" y="176" width="1028" height="44" rx="10" fill="var(--accent-soft)" stroke="var(--accent-border)" stroke-width="1.5"/>
+          <text x="530" y="203" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700" font-family="system-ui, sans-serif">
+            .blood/store (store_v2 content-addressed Forest + WAL)  &lt;──&gt;  query-v2 DAG &amp; Memo Cache (sealed digests, lazy facets)
+          </text>
+
+          <!-- Stage 1 -->
+          <rect x="16" y="18" width="180" height="122" rx="11" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-width="1.4"/>
+          <text x="30" y="40" fill="var(--accent)" font-size="11" font-weight="700">1. FRONT END</text>
+          <text x="30" y="61" fill="var(--text)" font-size="13.5" font-weight="700">Parse &amp; Resolve</text>
+          <text x="30" y="82" fill="var(--text-muted)" font-size="11.5">• Lex / AST (syntax/)</text>
+          <text x="30" y="99" fill="var(--text-muted)" font-size="11.5">• Ingest to DefContent</text>
+          <text x="30" y="116" fill="var(--text-muted)" font-size="11.5">• Dot-path resolution</text>
+          <text x="30" y="131" fill="var(--text-soft)" font-size="10.5" font-family="monospace">syntax/ ingest/ resolve/</text>
+
+          <line x1="196" y1="79" x2="226" y2="79" stroke="currentColor" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+          <!-- Stage 2 -->
+          <rect x="228" y="18" width="196" height="122" rx="11" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-width="1.4"/>
+          <text x="242" y="40" fill="var(--accent)" font-size="11" font-weight="700">2. SEMANTICS</text>
+          <text x="242" y="61" fill="var(--text)" font-size="13.5" font-weight="700">Types, Effects &amp; Derive</text>
+          <text x="242" y="82" fill="var(--text-muted)" font-size="11.5">• Type &amp; trait checking</text>
+          <text x="242" y="99" fill="var(--text-muted)" font-size="11.5">• needs {} &amp; fails {} rows</text>
+          <text x="242" y="116" fill="var(--text-muted)" font-size="11.5">• @derive &amp; comptime eval</text>
+          <text x="242" y="131" fill="var(--text-soft)" font-size="10.5" font-family="monospace">check/ derive/ comptime/</text>
+
+          <line x1="424" y1="79" x2="454" y2="79" stroke="currentColor" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+          <!-- Stage 3 -->
+          <rect x="456" y="18" width="212" height="122" rx="11" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-width="1.4"/>
+          <text x="470" y="40" fill="var(--accent)" font-size="11" font-weight="700">3. SAFETY &amp; BIR</text>
+          <text x="470" y="61" fill="var(--text)" font-size="13.5" font-weight="700">Own, BIR &amp; Prover</text>
+          <text x="470" y="82" fill="var(--text-muted)" font-size="11.5">• Origin/loan &amp; linear check</text>
+          <text x="470" y="99" fill="var(--text-muted)" font-size="11.5">• Lower to SSA Blood IR</text>
+          <text x="470" y="116" fill="var(--text-muted)" font-size="11.5">• Pure-Blood BIR prover</text>
+          <text x="470" y="131" fill="var(--text-soft)" font-size="10.5" font-family="monospace">cfg/ own/ bir/ prove/</text>
+
+          <!-- Fork arrows to 3 backends -->
+          <path d="M 668 55 L 704 38" stroke="currentColor" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <line x1="668" y1="79" x2="704" y2="79" stroke="currentColor" stroke-width="1.8" marker-end="url(#arrow)"/>
+          <path d="M 668 103 L 704 120" stroke="currentColor" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+          <!-- Backend A: LLVM -->
+          <rect x="708" y="14" width="336" height="38" rx="8" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.2"/>
+          <text x="722" y="37" fill="var(--text)" font-size="12.5" font-weight="700">LLVM Backend</text>
+          <text x="828" y="37" fill="var(--text-muted)" font-size="11.5">Release exe / cdylib / staticlib / WASM32</text>
+
+          <!-- Backend B: Direct Dev -->
+          <rect x="708" y="60" width="336" height="38" rx="8" fill="var(--info-soft)" stroke="var(--info)" stroke-width="1.2"/>
+          <text x="722" y="83" fill="var(--text)" font-size="12.5" font-weight="700">Direct Dev Codegen</text>
+          <text x="858" y="83" fill="var(--text-muted)" font-size="11.5">dev_arm64/ &amp; dev_x64/ (skips LLVM!)</text>
+
+          <!-- Backend C: BIR VM -->
+          <rect x="708" y="106" width="336" height="38" rx="8" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.2"/>
+          <text x="722" y="129" fill="var(--text)" font-size="12.5" font-weight="700">BIR VM Interpreter</text>
+          <text x="848" y="129" fill="var(--text-muted)" font-size="11.5">comptime, --trace, --fuzz, fiber tests</text>
+
+          <!-- Vertical arrows to store -->
+          <line x1="106" y1="140" x2="106" y2="174" stroke="var(--accent)" stroke-dasharray="3,3" stroke-width="1.4"/>
+          <line x1="326" y1="140" x2="326" y2="174" stroke="var(--accent)" stroke-dasharray="3,3" stroke-width="1.4"/>
+          <line x1="562" y1="140" x2="562" y2="174" stroke="var(--accent)" stroke-dasharray="3,3" stroke-width="1.4"/>
+          <line x1="876" y1="144" x2="876" y2="174" stroke="var(--accent)" stroke-dasharray="3,3" stroke-width="1.4"/>
+        </g>
+      </svg>
+      <div class="diagram-caption">Every stage reads sealed inputs from <code>store_v2</code> and publishes content-hashed products back into <code>query</code> v2.</div>
+    </div>
+
+    <div class="pipeline-grid">
+      <div class="pipe-stage">
+        <div class="pipe-step">Stage 1 · Front End</div>
+        <h4>Parse &amp; Ingest</h4>
+        <p>Tokenizes and parses <code>.blood</code> files, stores normalized <code>DefContent</code> slots (decoupling comments/whitespace from semantic hashes), and resolves dotted namespaces + <code>@prelude</code>.</p>
+        <div class="pipe-dirs">syntax/ · ingest/ · resolve/ · rewrite/</div>
+      </div>
+      <div class="pipe-stage">
+        <div class="pipe-step">Stage 2 · Checking</div>
+        <h4>Types, Effects &amp; Derive</h4>
+        <p>Verifies types, traits, <code>needs {}</code> capability graphs, <code>fails {}</code> union rows, and expands <code>@derive(...)</code> via compile-time Blood code (VM or cached native library).</p>
+        <div class="pipe-dirs">check/ · derive/ · comptime/ · eval/</div>
+      </div>
+      <div class="pipe-stage">
+        <div class="pipe-step">Stage 3 · Verification</div>
+        <h4>Ownership &amp; BIR Prover</h4>
+        <p>Checks place origins, loans, linearity (<code>?Discard</code>), and arena escape; lowers to <strong>BIR</strong>; then runs a pure-Blood certificate-checking verifier (zero SMT!) that proves away bounds/overflow/shift guards.</p>
+        <div class="pipe-dirs">cfg/ · own/ · bir/ · prove/</div>
+      </div>
+      <div class="pipe-stage">
+        <div class="pipe-step">Stage 4 · Execution</div>
+        <h4>LLVM, Direct Dev &amp; VM</h4>
+        <p>Emits optimized LLVM IR for native + <code>wasm32-unknown-unknown</code> (LTO + PGO + SIMD), fast direct ARM64/x64 machine code for <code>--dev</code>, or executes BIR directly in the VM for <code>--fuzz</code> &amp; <code>--trace</code>.</p>
+        <div class="pipe-dirs">codegen/ · emit/ · llvm/ · dev_arm64/ · dev_x64/ · link/</div>
+      </div>
+    </div>
+
+    <div class="callout callout-accent">
+      <div class="callout-title">How the BIR Prover (<code>compiler/prove</code>) Keeps Checked Arithmetic Fast</div>
+      <p>
+        Because Blood enables overflow, shift, division, and bounds checks even in <code>--release</code> builds, raw unchecked loops would normally pay a branch cost. Before codegen, <code>compiler/prove</code> runs deterministic numeric abstract interpretation over BIR (with an optional zero-search witness replay core, and <em>no</em> external SMT solver) to mint a <code>VerifiedUnit</code> token. Any index, addition, or shift it proves in-bounds upgrades to <code>Proved</code> / <code>NoWrap</code>, letting LLVM emit tight vectorized loops—while unproved guards fail closed as <code>Bounds.Checked</code>. Run <code>blood profile ENTRY --prove</code> to see how many guards the prover eliminated!
+      </p>
+    </div>
+
+    <h3>3. Runtime Memory Layout, Zero-RC &amp; Allocator</h3>
+    <p>
+      Blood has <strong>no garbage collector and no hidden reference counts</strong>. Only explicit sharing primitives (<code>Shared&lt;T&gt;</code>, <code>Channel&lt;T&gt;</code>/<code>Sink&lt;T&gt;</code>, <code>std.sys.Waker</code>) use atomic refcounts. Recursive enum cells are headerless and uniquely owned (deep-copied on <code>.clone()</code>).
+    </p>
+
+    <div class="grid-2">
+      <div class="card">
+        <h4><code>buf&lt;T&gt;</code> / <code>Vec&lt;T&gt;</code> — 24 Bytes (64-bit)</h4>
+        <div class="mem-row">
+          <div class="mem-cell mem-c1" style="flex:1">
+            <span class="mem-name">ptr</span>
+            <span class="mem-size">8 bytes</span>
+          </div>
+          <div class="mem-cell mem-c2" style="flex:1">
+            <span class="mem-name">len</span>
+            <span class="mem-size">8 bytes</span>
+          </div>
+          <div class="mem-cell mem-c3" style="flex:1">
+            <span class="mem-name">cap</span>
+            <span class="mem-size">8 bytes (&lt; 2<sup>48</sup>)</span>
+          </div>
+        </div>
+        <p style="margin-top:8px">
+          <code>Vec&lt;T&gt;</code> and <code>Box&lt;T&gt;</code> wrap one 24B buffer. <code>cap == 0</code> marks static/borrowed storage (never freed). Top bits above <code>CAP_LIMIT = 2^48</code> provide enum layout niches (so <code>Option&lt;Vec&lt;T&gt;&gt;</code> is still 24 bytes!).
+        </p>
+      </div>
+
+      <div class="card">
+        <h4><code>str</code> (UTF-8) — 24 Bytes with 23B Inline SSO</h4>
+        <div class="mem-row">
+          <div class="mem-cell mem-c4" style="flex:23">
+            <span class="mem-name">inline UTF-8 bytes (0..23 B)</span>
+            <span class="mem-size">lives right on the stack — 0 heap allocs!</span>
+          </div>
+          <div class="mem-cell mem-c1" style="flex:5">
+            <span class="mem-name">tag/len</span>
+            <span class="mem-size">1 B</span>
+          </div>
+        </div>
+        <p style="margin-top:8px">
+          Any <code>str</code> up to <strong>23 bytes</strong> needs zero heap allocation—cloning it is a cheap stack copy. Longer strings switch representation to heap/static <code>{ ptr, len, cap }</code> seamlessly inside the same 24 bytes.
+        </p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h4>Thread-Local Slab &amp; Free-List Caching</h4>
+        <p>
+          Small allocations stay blazing fast without locking: blocks &le;4 KiB recycle on per-thread free lists (~202 KiB cap); 32B &amp; 64B blocks come from 16 KiB slabs; larger blocks go straight to the OS allocator. Debug switches: <code>BLOOD_RT_SCRUB=1</code> (0xDD poison), <code>BLOOD_RT_NOCACHE=1</code> (for ASan/Instruments), <code>BLOOD_RT_GUARD=1</code> (guard pages).
+        </p>
+      </div>
+      <div class="card">
+        <h4>Traps vs. Failures &amp; <code>@derive</code> Codegen</h4>
+        <p>
+          Uncaught typed <code>fails { E }</code> print <code>blood failure:</code> and exit <strong>1</strong>. Runtime traps (<code>integer_overflow</code>, <code>bounds_check</code>, <code>heap_budget_exceeded</code>, <code>requires_violation</code>) print <code>blood trap: &lt;code&gt;</code> and exit <strong>101</strong> (skipping <code>defer</code>). Inspect any <code>@derive(...)</code> expansion with <code>blood show --expanded MyType</code>!
+        </p>
+      </div>
+    </div>
+
+    <div class="pager">
+      <button class="pager-btn" type="button" data-go="superpowers">
+        <span>← Previous</span>
+        <strong>4. Signature Superpowers</strong>
+      </button>
+      <button class="pager-btn next" type="button" data-go="stdlib-cli">
+        <span>Next Section →</span>
+        <strong>6. Stdlib, pkg/ &amp; CLI</strong>
+      </button>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- TAB 6: STDLIB, PKG/ & CLI WORKFLOW                                     -->
+  <!-- ====================================================================== -->
+  <section id="panel-stdlib-cli" class="tab-panel" role="tabpanel" aria-labelledby="tab-stdlib-cli">
+    <div class="section-hero">
+      <div class="section-eyebrow">06 · Ecosystem &amp; Day-to-Day Workflow</div>
+      <h2>Standard Library, Batteries-Included <code>pkg/</code> &amp; CLI Workflow</h2>
+      <p class="lead">
+        Blood ships a tight standard library (<code>std</code>), 75+ first-party packages in <code>pkg/</code> secured by default-deny capability grants, and a single <code>blood</code> CLI covering checking, testing, fuzzing, linting, benchmarking, profiling, and LSP.
+      </p>
+    </div>
+
+    <h3>1. The Standard Library (<code>std</code>) at a Glance</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Module / Prelude</th>
+            <th>What's Inside</th>
+            <th>Key Idioms</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong><code>@prelude</code> (bare)</strong></td>
+            <td><code>Vec</code>, <code>Box</code>, <code>Option</code>, <code>Result</code>, <code>Map</code>, <code>Set</code>, <code>Ordering</code>, <code>NotFound</code>, <code>Eq</code>, <code>Ord</code>, <code>Copy</code>, <code>Shared</code>, <code>Mutex</code>, <code>Atomic</code></td>
+            <td>No imports needed. Use <code>[]</code> for empty typed collections; <code>std.SecureMap</code> for untrusted keys.</td>
+          </tr>
+          <tr>
+            <td><strong><code>std.text</code> &amp; <code>std.bytes</code></strong></td>
+            <td>UTF-8 <code>str</code>, growable <code>Bytes</code>, zero-alloc <code>Reader</code>/<code>Writer</code>, SIMD UTF-8 validation, line scanning</td>
+            <td><code>[T; N]</code>, <code>str</code>, <code>Vec&lt;u8&gt;</code>, <code>Bytes</code> auto-borrow to <code>[u8]</code>. <code>Bytes.into_str(move b)</code> is zero-copy.</td>
+          </tr>
+          <tr>
+            <td><strong><code>std.json</code> &amp; <code>std.compress</code></strong></td>
+            <td><code>@derive(std.Json)</code>, zero-copy RFC 8259 <code>Cursor</code>, plus built-in Deflate, Gzip &amp; Zstandard</td>
+            <td><code>std.json.decode&lt;T&gt;(s)?</code> or allocation-free <code>Cursor.new(bytes).field("id")?</code>.</td>
+          </tr>
+          <tr>
+            <td><strong><code>std.sys</code> &amp; <code>std.os</code></strong></td>
+            <td>Services: <code>Fs</code>, <code>Clock</code>, <code>Env</code>, <code>Stdio</code>, <code>Net</code>, <code>Poll</code> (epoll/kqueue/WSAPoll), <code>Uring</code>, <code>Random</code>, <code>Signals</code>; <code>std.os.Libc</code></td>
+            <td><code>provide { std.sys.Host }</code> wires OS services lazily; <code>std.os.Libc</code> &amp; <code>std.Unsafe</code> stay separate.</td>
+          </tr>
+          <tr>
+            <td><strong><code>std.tasks</code> &amp; <code>std.sync</code></strong></td>
+            <td><code>PoolTasks</code>, <code>Tasks.Deterministic</code>, <code>SimClock</code>, <code>par_map</code>, <code>Channel</code>, <code>WaitFlag</code>, <code>CachePadded</code></td>
+            <td><code>scope</code>/<code>all</code>/<code>race</code>/<code>fork</code>; <code>Shared&lt;T&gt;</code> &amp; <code>Channel&lt;T&gt;</code> are <code>linear</code>.</td>
+          </tr>
+          <tr>
+            <td><strong><code>std.simd</code>, <code>std.perf</code>, <code>cli</code>, <code>bind</code></strong></td>
+            <td>Portable SIMD (<code>u8x32</code>, etc.), <code>Bencher</code>, <code>heap_allocs()</code>, <code>@derive(cli.Command)</code>, <code>@derive(bind.Pack)</code></td>
+            <td><code>blood bench</code> runs public <code>bench_*</code> fns; <code>bind.Pack</code> gives canonical binary varint codecs.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>2. Batteries-Included <code>pkg/</code> Explorer</h3>
+    <p>Add any first-party package with <code>blood pkg add &lt;name&gt;</code> (fetched from Blood's repo matching your compiler version; no central registry—third-party libs use <code>github:owner/repo@v1.0.0</code>). Filter the built-in catalog below:</p>
+
+    <div class="pkg-toolbar">
+      <input id="pkgSearch" class="pkg-search" type="search" placeholder="Filter packages (e.g. sqlite, ui, http, regex, audio, verify, objc)..." aria-label="Filter Blood packages">
+      <span id="pkgCount" class="badge badge-neutral">Showing all packages</span>
+    </div>
+
+    <div class="grid-3" id="pkgGrid">
+      <div class="pkg-cat-card">
+        <h4>Interfaces &amp; UI</h4>
+        <ul class="pkg-list">
+          <li><strong>ui / ui.app</strong> — Native GPU windows (macOS, Linux, Windows, iOS, Android, Web)</li>
+          <li><strong>ui.desktop / ui.web / ui.android</strong> — Native dialogs, dock badges &amp; platform hosts</li>
+          <li><strong>tui / terminal</strong> — Retained-frame terminal UI (zero C, cell layout, focus, widgets)</li>
+          <li><strong>vt / pty</strong> — Headless terminal emulator &amp; pseudo-terminal spawning</li>
+          <li><strong>motion</strong> — Springs, easing curves &amp; animation sequences</li>
+        </ul>
+      </div>
+
+      <div class="pkg-cat-card">
+        <h4>Databases &amp; Storage</h4>
+        <ul class="pkg-list">
+          <li><strong>bsqlite / bsqlite.cabi</strong> — Pure-Blood SQLite 3 engine (also callable from C &amp; WASM)</li>
+          <li><strong>sql / sql.sqlite / sql.pg</strong> — Unified SQL interface with <code>@derive(sql.Row)</code></li>
+          <li><strong>pg</strong> — Native PostgreSQL client</li>
+          <li><strong>redis</strong> — Redis client</li>
+          <li><strong>kv</strong> — Embedded key-value store</li>
+        </ul>
+      </div>
+
+      <div class="pkg-cat-card">
+        <h4>Networking &amp; Observability</h4>
+        <ul class="pkg-list">
+          <li><strong>http / http.tls / http.h3</strong> — HTTP/1.1, HTTP/2, HTTP/3, routing, SSE, WebSockets, <code>@derive(http.Api)</code></li>
+          <li><strong>grpc / jsonrpc</strong> — gRPC &amp; JSON-RPC 2.0 clients/servers</li>
+          <li><strong>quic / tls / tls.io</strong> — QUIC &amp; pure-Blood TLS 1.3 (<em>unaudited pre-alpha</em>)</li>
+          <li><strong>jwt / ratelimit</strong> — JWTs &amp; token-bucket rate limiting</li>
+          <li><strong>otel / metrics / log.otlp</strong> — OpenTelemetry tracing, Prometheus metrics, OTLP logs</li>
+        </ul>
+      </div>
+
+      <div class="pkg-cat-card">
+        <h4>Data Formats &amp; Archives</h4>
+        <ul class="pkg-list">
+          <li><strong>arrow / parquet / gguf</strong> — Apache Arrow IPC, Parquet reader, LLM GGUF headers/tensors</li>
+          <li><strong>csv / toml / yaml / xml / md</strong> — Streaming CSV, comment-preserving TOML, YAML 1.2.2, Markdown</li>
+          <li><strong>proto / cbor / msgpack</strong> — Protobuf + codegen, CBOR, MessagePack</li>
+          <li><strong>pdf / svg / mermaid</strong> — PDF split/merge/extract, CPU SVG renderer, Mermaid-to-SVG</li>
+          <li><strong>zip / tar / lz4 / xz / brotli / snappy</strong> — Compression &amp; archive formats</li>
+        </ul>
+      </div>
+
+      <div class="pkg-cat-card">
+        <h4>Media, Graphics &amp; Math</h4>
+        <ul class="pkg-list">
+          <li><strong>image / image.cabi</strong> — Decode, resize, encode images (also C/WASM)</li>
+          <li><strong>audio / audio.sfx / flac / ffv1</strong> — Sound synthesis, scores, FLAC audio, FFV1 lossless video</li>
+          <li><strong>gpu / shader / materials / color</strong> — GPU host + test simulator, CPU-runnable WGSL shaders, OpenPBR, LUTs</li>
+          <li><strong>math / math.tex / blas</strong> — 2D/3D vectors/quaternions, LaTeX math layout, BLAS/Accelerate</li>
+          <li><strong>decimal / rational / uint / kmeans / noise</strong> — Exact money math, 128–512b ints, procedural noise</li>
+        </ul>
+      </div>
+
+      <div class="pkg-cat-card">
+        <h4>Text, Systems, FFI &amp; Verify</h4>
+        <ul class="pkg-list">
+          <li><strong>verify</strong> — Property testing, finite-state model checking, linearizability, mutation tests</li>
+          <li><strong>regex / fuzzy / diff / syntax / tree_sitter / grammar</strong> — SIMD Teddy regex, diffs, Tree-sitter, constrained decoding</li>
+          <li><strong>abi / objc / jni / binfmt</strong> — C/Metal/WGSL/HLSL header gen, Objective-C, JNI, ELF/Mach-O/PE</li>
+          <li><strong>git / walk / watch / cache / graph / trie / bitmap / sketch</strong> — Git repo reader, gitignore walker, FS watcher, Roaring bitmaps, HLL/Bloom</li>
+          <li><strong>bls / kzg / merkle / secp256k1</strong> — Crypto primitives (<em>unaudited — not for production</em>)</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>3. Default-Deny Package Capabilities (<code>package.blood</code>)</h3>
+    <p>
+      Fetched dependencies start with <strong>zero host capabilities and zero FFI</strong>. You explicitly grant capabilities to direct deps (<code>Dep { caps }</code>) and transitive chains (<code>Grant { via }</code>) in your root manifest—making supply-chain permissions auditable in one file:
+    </p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang"><span class="dot dot-blood"></span> package.blood</span>
+        <button class="copy-btn" type="button">Copy</button>
+      </div>
+      <pre><code class="lang-blood">Package {
+    name: "app"
+    entry: "app.main"
+    deps: [
+        Dep { name: "regex", source: .Blood } // gets ZERO host capabilities
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Random, .Scheduler] }
+    ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+    grants: [
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
+}</code></pre>
+    </div>
+
+    <h3>4. The Everyday CLI Inner Loop</h3>
+    <p>
+      Because <code>blood test</code> incrementally checks every definition reachable from the tests you run, Blood's recommended inner loop is <strong>edit → <code>blood test</code></strong>, saving <code>blood check</code> + <code>blood lint</code> + <code>blood build</code> for the finish gate.
+    </p>
+    <div class="code-block">
+      <div class="code-header">
+        <span class="code-lang"><span class="dot dot-sh"></span> Terminal — Essential Blood CLI Commands</span>
+        <button class="copy-btn" type="button">Copy</button>
+      </div>
+      <pre><code class="lang-sh"># 1. Start a project &amp; run the fast inner loop
+blood new hello &amp;&amp; cd hello
+blood test                          # incremental! skips unchanged tests
+blood test -k "parse" --show-output # filter by name, print dbg() output
+blood test --fuzz 30s               # fuzz seeded property tests in the VM
+blood test --replay bt1_...         # replay an exact shrunken counterexample
+blood test --trace my_test          # VM trace: last 256 events + locals on trap
+
+# 2. Finish gate (run before committing/shipping)
+blood check                         # full workspace type/effect/ownership check
+blood lint --fix --dry-run          # lexicon &amp; style lints + auto-fix preview
+blood build app.main -o ./app       # optimized native release binary (--dev for fast -O0)
+blood build app.main --target wasm32-unknown-unknown -o app.wasm
+
+# 3. Explore, inspect &amp; measure
+blood map --sig 'std.text.*'        # browse signatures offline from the store
+blood show --docs --expanded MyType # docs + generated @derive code
+blood profile app.main --alloc      # find allocations &amp; --heap-live leaks
+blood profile app.main --fn hot --asm --prove  # inspect asm + prover stats
+blood bench --save base             # microbenchmarks; later --compare base
+blood guide list                    # built-in offline reference cards</code></pre>
+    </div>
+
+    <h3>5. Top Gotchas Coming from JS/TS or Rust</h3>
+    <div class="grid-2">
+      <div class="card">
+        <h4>Coming from JavaScript / TypeScript</h4>
+        <ul>
+          <li><strong>No closures in variables:</strong> Pass <code>{ x =&gt; ... }</code> directly at the call site; storing it in <code>let f = ...</code> fails with <code>second_class_closure</code>.</li>
+          <li><strong>No <code>+</code> on strings or implicit casts:</strong> Use <code>"hi $name"</code> / <code>s.push(t)</code> and explicit <code>x.to_u64()</code>.</li>
+          <li><strong>No <code>/* block comments */</code>:</strong> Only <code>//</code> and <code>///</code> doc comments are allowed.</li>
+          <li><strong>Trailing closures in headers need parens:</strong> Write <code>if (xs.any { x =&gt; x &gt; 0 }) { ... }</code>.</li>
+          <li><strong><code>v[i]</code> borrows &amp; traps; <code>v.get(i)?</code> clones!</strong> Use <code>v.get_view(i)</code> or <code>m.get_view(k)</code> to avoid hidden clones.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>Coming from Rust</h4>
+        <ul>
+          <li><strong>Never write <code>let mut</code>:</strong> Locals are mutable by default; <code>let mut</code> is rejected as <code>old_syntax</code>. Put <code>mut</code> on params and call sites instead.</li>
+          <li><strong>Never write <code>::</code> or bare <code>Some(x)</code>:</strong> Always dot paths (<code>std.u64.MAX</code>) and leading-dot variants (<code>.Some(x)</code>, <code>.None</code>, <code>.Ok(v)</code>).</li>
+          <li><strong>Never derive or impl <code>Clone</code>:</strong> <code>.clone()</code> is structural and built in. Derive <code>Copy</code> (not <code>copy struct</code>).</li>
+          <li><strong><code>needs</code> / <code>fails</code> go <em>after</em> <code>-&gt; Ret</code>:</strong> <code>fn f(x: T) -&gt; U needs { S } fails { E }</code>.</li>
+          <li><strong>No <code>as</code> casts, no <code>Vec.iter()</code>, no <code>usize</code>:</strong> Use <code>.to_u64()</code>, <code>for x in xs</code> / <code>for_each</code>, and <code>u64</code> for indices/lengths.</li>
+          <li><strong><code>Map</code> is unseeded &amp; release overflow traps:</strong> Use <code>std.SecureMap</code> for untrusted keys and <code>@overflow(wrap)</code> when wrapping math is intentional.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="pager">
+      <button class="pager-btn" type="button" data-go="compiler">
+        <span>← Previous</span>
+        <strong>5. Inside the Compiler</strong>
+      </button>
+      <button class="pager-btn next" type="button" data-go="big-picture">
+        <span>Back to Start ↺</span>
+        <strong>1. Big Picture</strong>
+      </button>
+    </div>
+  </section>
+
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  // 1. Theme toggle with localStorage + system preference fallback
+  const root = document.documentElement;
+  const themeToggle = document.getElementById("themeToggle");
+  const themeIcon = document.getElementById("themeIcon");
+  const themeLabel = document.getElementById("themeLabel");
+
+  function applyTheme(theme) {
+    root.setAttribute("data-theme", theme);
+    const isDark = theme === "dark";
+    themeIcon.textContent = isDark ? "☀️" : "🌙";
+    themeLabel.textContent = isDark ? "Light" : "Dark";
+    try { localStorage.setItem("blood-guide-theme", theme); } catch (_) {}
+  }
+
+  (function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem("blood-guide-theme"); } catch (_) {}
+    if (saved === "light" || saved === "dark") {
+      applyTheme(saved);
+    } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+      applyTheme("light");
+    } else {
+      applyTheme("dark");
+    }
+  })();
+
+  themeToggle.addEventListener("click", function () {
+    const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    applyTheme(next);
+  });
+
+  // 2. Tab navigation + URL hash sync + keyboard shortcuts
+  const tabBtns = Array.from(document.querySelectorAll(".tab-btn"));
+  const panels = Array.from(document.querySelectorAll(".tab-panel"));
+  const tabIds = tabBtns.map(function (b) { return b.dataset.tab; });
+
+  function activateTab(tabId, opts) {
+    if (tabIds.indexOf(tabId) === -1) tabId = tabIds[0];
+    tabBtns.forEach(function (btn) {
+      const selected = btn.dataset.tab === tabId;
+      btn.setAttribute("aria-selected", selected ? "true" : "false");
+    });
+    panels.forEach(function (panel) {
+      panel.classList.toggle("active", panel.id === "panel-" + tabId);
+    });
+    if (!opts || !opts.skipHash) {
+      if (history.replaceState) {
+        history.replaceState(null, "", "#" + tabId);
+      } else {
+        location.hash = tabId;
+      }
+    }
+    if (!opts || !opts.skipScroll) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  tabBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      activateTab(btn.dataset.tab);
+    });
+  });
+
+  document.querySelectorAll("[data-go]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      activateTab(btn.dataset.go);
+    });
+  });
+
+  function syncFromHash() {
+    const hash = (location.hash || "").replace(/^#/, "");
+    if (hash && tabIds.indexOf(hash) !== -1) {
+      activateTab(hash, { skipHash: true, skipScroll: true });
+    }
+  }
+  window.addEventListener("hashchange", syncFromHash);
+  syncFromHash();
+
+  document.addEventListener("keydown", function (e) {
+    const tag = (e.target && e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key >= "1" && e.key <= String(tabIds.length)) {
+      activateTab(tabIds[Number(e.key) - 1]);
+    } else if (e.key === "t" || e.key === "T") {
+      themeToggle.click();
+    }
+  });
+
+  // 3. Copy-to-clipboard buttons
+  document.querySelectorAll(".code-block").forEach(function (block) {
+    const btn = block.querySelector(".copy-btn");
+    const codeEl = block.querySelector("pre code");
+    if (!btn || !codeEl) return;
+    btn.addEventListener("click", function () {
+      const text = codeEl.textContent || "";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          btn.textContent = "Copied!";
+          setTimeout(function () { btn.textContent = "Copy"; }, 1400);
+        });
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); btn.textContent = "Copied!"; } catch (_) {}
+        document.body.removeChild(ta);
+        setTimeout(function () { btn.textContent = "Copy"; }, 1400);
+      }
+    });
+  });
+
+  // 4. Lightweight single-pass offline syntax highlighter (Blood / JS / Rust / Shell)
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  const KW_SETS = {
+    blood: new Set([
+      "namespace", "pub", "priv", "fn", "struct", "enum", "linear", "service",
+      "layer", "bundle", "trait", "impl", "type", "const", "let", "mut", "move",
+      "view", "from", "needs", "fails", "fail", "provide", "try", "catch",
+      "defer", "errdefer", "requires", "ensures", "where", "match", "if",
+      "else", "is", "for", "in", "while", "loop", "break", "continue", "return",
+      "assert", "test", "scope", "all", "race", "race_ok", "fork",
+      "with_timeout", "true", "false", "default", "extern"
+    ]),
+    js: new Set([
+      "const", "let", "var", "function", "return", "if", "else", "try", "catch",
+      "throw", "new", "await", "async", "interface", "type", "as", "true",
+      "false", "number", "string", "boolean", "void"
+    ]),
+    rust: new Set([
+      "fn", "let", "mut", "pub", "struct", "enum", "impl", "trait", "use",
+      "mod", "if", "else", "match", "for", "in", "return", "where", "move",
+      "true", "false", "self", "Self", "Ok", "Err", "Some", "None"
+    ]),
+    sh: new Set(["blood", "cd", "export"])
+  };
+
+  const PRIMITIVE_TYPES = new Set([
+    "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64",
+    "f16", "f32", "f64", "usize", "bool", "str"
+  ]);
+
+  const TOKEN_RE = {
+    sh: /(#.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(--?[a-zA-Z0-9_-]+)|(\b[a-zA-Z_][a-zA-Z0-9_]*\b)/gm,
+    code: /(\/\/.*$)|(r#*"[^"]*"#*|b?"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`|'(?:[^'\\]|\\.)')|(@[a-zA-Z_][a-zA-Z0-9_.]*|#\[[^\]]+\])|(\b0x[0-9a-fA-F_]+\b|\b\d[\d_]*(?:\.\d+)?(?:u8|u16|u32|u64|i64|f64)?\b)|(\b[a-zA-Z_][a-zA-Z0-9_]*\b)/gm
+  };
+
+  function highlightLine(raw, lang) {
+    const kwSet = KW_SETS[lang] || KW_SETS.blood;
+    const re = lang === "sh" ? TOKEN_RE.sh : TOKEN_RE.code;
+    re.lastIndex = 0;
+    let out = "";
+    let last = 0;
+    let m;
+
+    while ((m = re.exec(raw)) !== null) {
+      if (m.index > last) out += escapeHtml(raw.slice(last, m.index));
+      const text = m[0];
+      let cls = "";
+      if (lang === "sh") {
+        if (m[1]) cls = "tok-cmt";
+        else if (m[2]) cls = "tok-str";
+        else if (m[3]) cls = "tok-attr";
+        else if (m[4] && kwSet.has(text)) cls = "tok-kw";
+      } else {
+        if (m[1]) cls = "tok-cmt";
+        else if (m[2]) cls = "tok-str";
+        else if (m[3]) cls = "tok-attr";
+        else if (m[4]) cls = "tok-num";
+        else if (m[5]) {
+          if (kwSet.has(text)) cls = "tok-kw";
+          else if (PRIMITIVE_TYPES.has(text) || /^[A-Z][A-Za-z0-9_]*$/.test(text)) cls = "tok-ty";
+        }
+      }
+      out += cls ? '<span class="' + cls + '">' + escapeHtml(text) + "</span>" : escapeHtml(text);
+      last = re.lastIndex;
+    }
+
+    if (last < raw.length) out += escapeHtml(raw.slice(last));
+    return out;
+  }
+
+  document.querySelectorAll("pre code[class^='lang-']").forEach(function (el) {
+    const lang = el.className.replace("lang-", "").trim();
+    const lines = (el.textContent || "").split("\n");
+    el.innerHTML = lines.map(function (line) { return highlightLine(line, lang); }).join("\n");
+  });
+
+  // 5. Package filter in Tab 6
+  const pkgSearch = document.getElementById("pkgSearch");
+  const pkgCount = document.getElementById("pkgCount");
+  const pkgCards = Array.from(document.querySelectorAll("#pkgGrid .pkg-cat-card"));
+
+  if (pkgSearch) {
+    pkgSearch.addEventListener("input", function () {
+      const q = pkgSearch.value.trim().toLowerCase();
+      let visibleItems = 0;
+      let totalItems = 0;
+      pkgCards.forEach(function (card) {
+        const items = Array.from(card.querySelectorAll(".pkg-list li"));
+        let cardVisible = 0;
+        items.forEach(function (li) {
+          totalItems += 1;
+          const match = !q || li.textContent.toLowerCase().indexOf(q) !== -1;
+          li.classList.toggle("pkg-item-hidden", !match);
+          if (match) { visibleItems += 1; cardVisible += 1; }
+        });
+        card.classList.toggle("pkg-item-hidden", cardVisible === 0);
+      });
+      pkgCount.textContent = q
+        ? "Showing " + visibleItems + " of " + totalItems + " package groups"
+        : "Showing all packages";
+    });
+  }
+})();
+</script>
+</body>
+</html>

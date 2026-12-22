@@ -1,0 +1,378 @@
+namespace fretcoach.dsp
+
+/// Guitar chord analysis band: low E2 fundamental up to the upper chord-note harmonics.
+pub const CHROMA_MIN_HZ: f64 = 75.0
+pub const CHROMA_MAX_HZ: f64 = 1800.0
+/// Largest FFT used by chroma extraction (~2.9 Hz bins at 48 kHz).
+pub const CHROMA_MAX_FFT: u64 = 16384
+/// Cosine-similarity floor for a chord verdict to count as a match (harmonic triad templates).
+pub const CHORD_MATCH_THRESHOLD: f32 = 0.68
+
+/// Triad template weights (harmonic-aware major/minor triad).
+pub const TEMPLATE_ROOT: f32 = 1.0
+pub const TEMPLATE_THIRD: f32 = 0.85
+pub const TEMPLATE_FIFTH: f32 = 0.75
+
+/// String Roll-Call thresholds.
+pub const ROLLCALL_MIN_PEAK_RMS: f32 = 0.012
+pub const ROLLCALL_MIN_CLARITY: f32 = 0.65
+pub const ROLLCALL_MAX_CENTS: f32 = 55.0
+pub const ROLLCALL_MIN_SUSTAIN: f32 = 0.12
+pub const ROLLCALL_MAX_FLATNESS: f32 = 0.35
+
+/// Verdict of the lesson-constrained chroma chord recognizer.
+@derive(Copy, Show)
+pub struct ChordVerdict {
+    /// Best-scoring chord among `candidates ∪ { expected }`.
+    pub matched_chord: fretcoach.music.Chord
+    /// Cosine similarity of the expected chord's triad template with the chroma vector.
+    pub expected_score: f32
+    /// Cosine similarity of the winning chord.
+    pub best_score: f32
+    /// Winner's relative margin over the runner-up in `[0, 1]` (or `best_score` for a lone chord).
+    pub confidence: f32
+    /// True when the expected chord wins and its score clears [[CHORD_MATCH_THRESHOLD]].
+    pub is_match: bool
+}
+
+/// String Roll-Call outcome for one plucked string.
+@derive(Copy, Eq, Show)
+pub enum RollCallStatus {
+    Clean
+    Muted
+    WrongPitch
+    TooQuiet
+}
+
+/// Detailed String Roll-Call reading.
+@derive(Copy, Show)
+pub struct RollCallResult {
+    pub status: RollCallStatus
+    /// Fundamental reported by [[audio.YinDetector]] (0 when no stable pitch was found).
+    pub measured_hz: f32
+    /// YIN clarity in `[0, 1]` (0 when no stable pitch was found).
+    pub clarity: f32
+    /// Peak short-window RMS energy.
+    pub rms: f32
+    /// Signed cent error `1200 * log2(measured_hz / expected_hz)`.
+    pub cents_error: f32
+    /// Late-window / early-window RMS sustain ratio.
+    pub sustain_ratio: f32
+    /// Wiener entropy (spectral flatness) of the mid window: high = buzzy/broadband.
+    pub flatness: f32
+}
+
+/// FFT size used for chroma extraction: always zero-padded to [[CHROMA_MAX_FFT]] so low guitar
+/// fundamentals (E2 = 82.4 Hz) land within a few cents of a real bin even from short windows.
+pub fn chroma_fft_size(_len: u64) -> u64 {
+    CHROMA_MAX_FFT
+}
+
+/// Width of the semitone-space Gaussian kernel (in semitones) used to fold FFT bins into the
+/// 12 pitch classes. Suppresses window-leakage and out-of-tune harmonics.
+pub const CHROMA_KERNEL_SEMITONES: f64 = 0.38
+
+/// Computes a 12-pitch-class chroma vector (`C = 0 .. B = 11`) from a mono audio window at
+/// `sample_rate`. FFT magnitude bins in 75–1800 Hz are mapped to semitones via
+/// `12 * log2(f / 440) + 69` and folded into pitch classes through a semitone-space Gaussian
+/// kernel; the result sums to 1 (or 0 for silence).
+pub fn chroma_vector(samples: [f32], sample_rate: u32) -> [f32; 12] {
+    let chroma: [f32; 12] = [0.0; 12]
+    let sr = if sample_rate == 0u32 { 48000u32 } else { sample_rate }
+    let n = CHROMA_MAX_FFT
+    if samples.len() == 0 { return chroma }
+
+    let start = if samples.len() > n { (samples.len() - n) / 2 } else { 0 }
+    let re: Vec<f32> = Vec.filled(n, 0.0)
+    let im: Vec<f32> = Vec.filled(n, 0.0)
+    let win = audio.hann_window(n)
+    let count = if samples.len() - start < n { samples.len() - start } else { n }
+    let norm = 2.0 / count.to_f32()
+    for i in 0..count {
+        re[i] = samples[start + i] * win[i] * norm
+    }
+    audio.fft_radix2_inplace(mut re, mut im, n)
+
+    let sr_f = sr.to_f64()
+    let n_f = n.to_f64()
+    let inv_two_sigma2 = 1.0 / (2.0 * CHROMA_KERNEL_SEMITONES * CHROMA_KERNEL_SEMITONES)
+    let total: f64 = 0.0
+    for k in 1..(n / 2 + 1) {
+        let f = k.to_f64() * sr_f / n_f
+        if f < CHROMA_MIN_HZ || f > CHROMA_MAX_HZ { continue }
+        let mag = std.f64.sqrt(re[k].to_f64() * re[k].to_f64() + im[k].to_f64() * im[k].to_f64())
+        if mag <= 0.0 { continue }
+        let midi = 12.0 * std.f64.log2(f / 440.0) + 69.0
+        for pc in 0..12u64 {
+            let d0 = std.f64.rem_euclid(midi - pc.to_f64() + 6.0, 12.0) - 6.0
+            let w = std.f64.exp(-d0 * d0 * inv_two_sigma2)
+            if w > 1.0e-4 {
+                let contrib = mag * w
+                chroma[pc] = chroma[pc] + contrib.to_f32()
+                total += contrib
+            }
+        }
+    }
+    if total > 0.0 {
+        let inv = (1.0 / total).to_f32()
+        for pc in 0..12u64 { chroma[pc] = chroma[pc] * inv }
+    }
+    chroma
+}
+
+/// Harmonic-aware triad template for `chord`: each chord tone gets its triad weight
+/// (root = 1.0, third = 0.85, fifth = 0.75) and contributes its first 8 harmonics (1/h
+/// amplitude, pitch-class offsets of the natural harmonic series: octave 0, fifth 7, major
+/// third 4, minor seventh 10) so the overtone leakage of ringing guitar strings is expected.
+pub fn chord_template(chord: fretcoach.music.Chord) -> [f32; 12] {
+    let tmpl: [f32; 12] = [0.0; 12]
+    let root = chord.root.to_semitone().to_u64() % 12
+    let third: u64 = match chord.quality {
+        .Major => 4
+        .Minor => 3
+    }
+    let tones: [u64; 3] = [root, (root + third) % 12, (root + 7) % 12]
+    let tone_weights: [f32; 3] = [TEMPLATE_ROOT, TEMPLATE_THIRD, TEMPLATE_FIFTH]
+    let harmonic_offset: [u64; 8] = [0, 0, 7, 0, 4, 7, 10, 0]
+    for t in 0..3u64 {
+        for h in 1..=8u64 {
+            let idx = (tones[t] + harmonic_offset[h - 1]) % 12
+            tmpl[idx] = tmpl[idx] + tone_weights[t] / h.to_f32()
+        }
+    }
+    tmpl
+}
+
+/// Cosine similarity between a chroma vector and a template (0 when either is silent).
+pub fn cosine_similarity(a: [f32; 12], b: [f32; 12]) -> f32 {
+    let dot: f64 = 0.0
+    let na: f64 = 0.0
+    let nb: f64 = 0.0
+    for i in 0..12u64 {
+        let av = a[i].to_f64()
+        let bv = b[i].to_f64()
+        dot += av * bv
+        na += av * av
+        nb += bv * bv
+    }
+    if na <= 1.0e-12 || nb <= 1.0e-12 { return 0.0 }
+    (dot / std.f64.sqrt(na * nb)).to_f32()
+}
+
+/// Scores one chord against a precomputed chroma vector.
+pub fn score_chord(chroma: [f32; 12], chord: fretcoach.music.Chord) -> f32 {
+    cosine_similarity(chroma, chord_template(chord))
+}
+
+/// Lesson-constrained chord recognizer: scores `expected` and every lesson `candidates` chord
+/// against the window's chroma vector, returning the winner, scores, confidence and match flag.
+pub fn score_chord_candidates(
+    samples: [f32],
+    sample_rate: u32,
+    candidates: [fretcoach.music.Chord],
+    expected: fretcoach.music.Chord,
+) -> ChordVerdict {
+    let chroma = chroma_vector(samples, sample_rate)
+    let best_chord = expected
+    let best_score: f32 = -1.0
+    let second_score: f32 = -1.0
+    let expected_score: f32 = 0.0
+    let expected_seen: bool = false
+
+    for c in candidates {
+        if c == expected {
+            if expected_seen { continue }
+            let sc = score_chord(chroma, c)
+            expected_score = sc
+            expected_seen = true
+            if sc > best_score {
+                second_score = best_score
+                best_score = sc
+                best_chord = c
+            } else if sc > second_score {
+                second_score = sc
+            }
+            continue
+        }
+        let sc = score_chord(chroma, c)
+        if sc > best_score {
+            second_score = best_score
+            best_score = sc
+            best_chord = c
+        } else if sc > second_score {
+            second_score = sc
+        }
+    }
+
+    if !expected_seen {
+        let sc = score_chord(chroma, expected)
+        expected_score = sc
+        if sc > best_score {
+            second_score = best_score
+            best_score = sc
+            best_chord = expected
+        } else if sc > second_score {
+            second_score = sc
+        }
+    }
+
+    let clamped_best = std.f64.clamp(best_score.to_f64(), 0.0, 1.0).to_f32()
+    let confidence = if second_score < 0.0 {
+        clamped_best
+    } else if best_score > 1.0e-6 {
+        std.f64.clamp(((best_score - second_score) / best_score).to_f64(), 0.0, 1.0).to_f32()
+    } else {
+        0.0
+    }
+
+    ChordVerdict {
+        matched_chord: best_chord
+        expected_score
+        best_score
+        confidence
+        is_match: best_chord == expected && expected_score >= CHORD_MATCH_THRESHOLD
+    }
+}
+
+/// RMS over `samples[from, to)`.
+priv fn segment_rms(samples: [f32], from: u64, to: u64) -> f32 {
+    if to <= from { return 0.0 }
+    let sum: f64 = 0.0
+    for i in from..to {
+        let s = samples[i].to_f64()
+        sum += s * s
+    }
+    std.f64.sqrt(sum / (to - from).to_f64()).to_f32()
+}
+
+/// Peak 1024-sample (or shorter edge block) RMS across the whole window.
+priv fn peak_window_rms(samples: [f32]) -> f32 {
+    let len = samples.len()
+    if len == 0 { return 0.0 }
+    let block: u64 = 1024
+    let peak: f32 = 0.0
+    let at: u64 = 0
+    while at < len {
+        let end = if at + block < len { at + block } else { len }
+        let r = segment_rms(samples, at, end)
+        if r > peak { peak = r }
+        at += block
+    }
+    peak
+}
+
+/// Spectral flatness (geometric mean / arithmetic mean of magnitude bins in 80–4000 Hz) of the
+/// center 4096-sample window: low for a ringing harmonic string, high for buzz/noise.
+priv fn spectral_flatness(samples: [f32], sample_rate: u32) -> f32 {
+    let n: u64 = 4096
+    if samples.len() < 1024 { return 0.0 }
+    let start = if samples.len() > n { (samples.len() - n) / 2 } else { 0 }
+    let count = if samples.len() - start < n { samples.len() - start } else { n }
+    let re: Vec<f32> = Vec.filled(n, 0.0)
+    let im: Vec<f32> = Vec.filled(n, 0.0)
+    let win = audio.hann_window(n)
+    for i in 0..count { re[i] = samples[start + i] * win[i] }
+    audio.fft_radix2_inplace(mut re, mut im, n)
+
+    let sr_f = (if sample_rate == 0u32 { 48000u32 } else { sample_rate }).to_f64()
+    let n_f = n.to_f64()
+    let log_sum: f64 = 0.0
+    let lin_sum: f64 = 0.0
+    let bins: u64 = 0
+    let floor = 1.0e-9
+    for k in 1..(n / 2 + 1) {
+        let f = k.to_f64() * sr_f / n_f
+        if f < 80.0 || f > 4000.0 { continue }
+        let mag = std.f64.sqrt(re[k].to_f64() * re[k].to_f64() + im[k].to_f64() * im[k].to_f64())
+        let m = if mag > floor { mag } else { floor }
+        log_sum += std.f64.ln(m)
+        lin_sum += m
+        bins += 1
+    }
+    if bins == 0 || lin_sum <= 0.0 { return 0.0 }
+    let geo = std.f64.exp(log_sum / bins.to_f64())
+    let arith = lin_sum / bins.to_f64()
+    (geo / arith).to_f32()
+}
+
+/// String Roll-Call checker: listens to one plucked string and tells `Clean`, `Muted`,
+/// `WrongPitch` or `TooQuiet` using `audio.YinDetector` pitch + clarity, RMS sustain and a
+/// spectral-flatness buzz heuristic.
+pub fn check_single_string_ring(samples: [f32], sample_rate: u32, expected_hz: f32) -> RollCallResult {
+    let sr = if sample_rate == 0u32 { 48000u32 } else { sample_rate }
+    let len = samples.len()
+    let peak_rms = peak_window_rms(samples)
+    let base = RollCallResult {
+        status: RollCallStatus.TooQuiet
+        measured_hz: 0.0
+        clarity: 0.0
+        rms: peak_rms
+        cents_error: 0.0
+        sustain_ratio: 0.0
+        flatness: 0.0
+    }
+    if len == 0 || peak_rms < ROLLCALL_MIN_PEAK_RMS || expected_hz <= 0.0 {
+        return base
+    }
+
+    // Sustain is measured over at most the first 0.75 s so natural decay of a long clean ring
+    // does not read as a palm mute; a muted string dies inside ~0.25 s so its tail is silent.
+    let max_span = (sr.to_u64() * 3) / 4
+    let span_len = if len < max_span { len } else { max_span }
+    let quarter = span_len / 4
+    let early = segment_rms(samples, 0, quarter)
+    let late = segment_rms(samples, span_len - quarter, span_len)
+    let sustain = if early > 1.0e-9 { (late / early).to_f64() } else { 0.0 }
+    let sustain_ratio = std.f64.clamp(sustain, 0.0, 4.0).to_f32()
+    let flatness = spectral_flatness(samples, sr)
+
+    // Pitch check on the middle stable part of the ring using Blood's YIN detector.
+    let window: u64 = 1024
+    let det = audio.YinDetector.new(sr, 60.0f32, 1500.0f32, window)
+    let span = det.span()
+    let measured_hz: f32 = 0.0
+    let clarity: f32 = 0.0
+    let cents_error: f32 = 0.0
+    let has_pitch: bool = false
+
+    if len >= span {
+        let off = (len - span) / 2
+        let slice = samples[off..off + span]
+        let reading = det.detect(slice)
+        if reading is .Some(p) {
+            measured_hz = p.hz
+            clarity = p.clarity
+            if p.clarity >= ROLLCALL_MIN_CLARITY {
+                has_pitch = true
+                let ratio = p.hz.to_f64() / expected_hz.to_f64()
+                cents_error = (1200.0 * std.f64.log2(ratio)).to_f32()
+            }
+        }
+    }
+
+    let sustain_ok = sustain_ratio >= ROLLCALL_MIN_SUSTAIN
+    let not_buzzy = flatness <= ROLLCALL_MAX_FLATNESS
+    let status = if has_pitch {
+        if cents_error.abs() > ROLLCALL_MAX_CENTS {
+            RollCallStatus.WrongPitch
+        } else if !sustain_ok || !not_buzzy {
+            RollCallStatus.Muted
+        } else {
+            RollCallStatus.Clean
+        }
+    } else if !sustain_ok || !not_buzzy {
+        RollCallStatus.Muted
+    } else {
+        RollCallStatus.WrongPitch
+    }
+
+    RollCallResult {
+        status
+        measured_hz
+        clarity
+        rms: peak_rms
+        cents_error
+        sustain_ratio
+        flatness
+    }
+}

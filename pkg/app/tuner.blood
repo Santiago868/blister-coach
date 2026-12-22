@@ -1,0 +1,140 @@
+namespace fretcoach.app
+
+/// Live tuner readout for one guitar string.
+@derive(Copy, Eq, Show)
+pub struct TunerStatus {
+    pub has_pitch: bool
+    pub hz: f32
+    pub clarity: f32
+    pub rms: f32
+    pub string_idx: u64
+    pub cents: f32
+    pub in_tune: bool
+}
+
+pub fn TunerStatus.idle(rms: f32) -> TunerStatus {
+    TunerStatus {
+        has_pitch: false
+        hz: 0.0
+        clarity: 0.0
+        rms
+        string_idx: 0
+        cents: 0.0
+        in_tune: false
+    }
+}
+
+pub fn string_label(idx: u64) -> str {
+    match idx {
+        0 => "6 · Low E"
+        1 => "5 · A"
+        2 => "4 · D"
+        3 => "3 · G"
+        4 => "2 · B"
+        _ => "1 · High e"
+    }
+}
+
+/// Rolling buffer + Blood `audio.YinDetector` for real-time guitar tuning.
+pub struct LiveTuner {
+    pub detector: audio.YinDetector
+    pub window: Vec<f32>
+    pub scratch: Vec<f32>
+    pub capo: u8
+    pub status: TunerStatus
+}
+
+pub fn LiveTuner.new() -> LiveTuner {
+    // 1024-sample YIN window at 48 kHz -> span() ~1710 samples <= 2048, catches Low E2 (82.4 Hz) cleanly!
+    LiveTuner {
+        detector: audio.YinDetector.new(48000u32, 70.0, 1200.0, 1024)
+        window: Vec.filled(4096, 0.0)
+        scratch: Vec.filled(2048, 0.0)
+        capo: 0
+        status: TunerStatus.idle(0.0)
+    }
+}
+
+/// Computes `1200 * log2(measured / target)` in cents.
+priv fn cents_error(measured_hz: f64, target_hz: f64) -> f32 {
+    if measured_hz <= 0.0 || target_hz <= 0.0 { return 0.0 }
+    (1200.0 * std.f64.ln(measured_hz / target_hz) / std.f64.ln(2.0)).to_f32()
+}
+
+/// Finds the nearest open (or capo-shifted) guitar string and cent deviation.
+pub fn match_guitar_string(hz: f32, capo: u8) -> (u64, f32) {
+    let best_idx: u64 = 0
+    let best_cents: f32 = 9999.0
+    let best_abs: f32 = 9999.0
+    for i in 0..6u64 {
+        let target = fretcoach.music.capo_string_hz(i, capo)
+        let c = cents_error(hz.to_f64(), target)
+        let a = c.abs()
+        if a < best_abs {
+            best_abs = a
+            best_cents = c
+            best_idx = i
+        }
+    }
+    (best_idx, best_cents)
+}
+
+/// Pulls new samples from `GuitarInput`, shifts the rolling window, and runs `YinDetector`.
+pub fn LiveTuner.poll(mut t: LiveTuner) -> TunerStatus needs { fretcoach.mac_av.GuitarInput } {
+    let n = fretcoach.mac_av.GuitarInput.read(mut t.scratch.items.slice_mut(0, 2048))
+    if n > 0 {
+        let keep = if n >= 4096 { 0 } else { 4096 - n }
+        for i in 0..keep {
+            t.window[i] = t.window[i + n]
+        }
+        let start = 4096 - n
+        for i in 0..n {
+            t.window[start + i] = t.scratch[i]
+        }
+    }
+
+    // Compute RMS over the latest 2048 samples.
+    let sum_sq: f64 = 0.0
+    for i in 2048..4096u64 {
+        let s = t.window[i].to_f64()
+        sum_sq += s * s
+    }
+    let rms = std.f64.sqrt(sum_sq / 2048.0).to_f32()
+
+    if rms < 0.008 {
+        t.status = TunerStatus.idle(rms)
+        return t.status
+    }
+
+    let slice = t.window.view_of()[2048..4096]
+    if t.detector.detect(slice) is .Some(reading) {
+        if reading.clarity >= 0.72 && reading.hz >= 70.0 && reading.hz <= 1150.0 {
+            let (s_idx, cents) = match_guitar_string(reading.hz, t.capo)
+            t.status = TunerStatus {
+                has_pitch: true
+                hz: reading.hz
+                clarity: reading.clarity
+                rms
+                string_idx: s_idx
+                cents
+                in_tune: cents.abs() <= 5.0
+            }
+            return t.status
+        }
+    }
+
+    t.status = TunerStatus.idle(rms)
+    t.status
+}
+
+test "LiveTuner locks onto SyntheticA2 (110 Hz) within 2 cents with zero hardware" {
+    provide { fretcoach.mac_av.GuitarInput.SyntheticA2 } {
+        let tuner = LiveTuner.new()
+        let _ = tuner.poll()
+        let st = tuner.poll()
+        assert st.has_pitch
+        assert st.string_idx == 1
+        assert st.cents.abs() < 2.0
+        assert st.in_tune
+    }
+}

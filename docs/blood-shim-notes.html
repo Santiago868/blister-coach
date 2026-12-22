@@ -1,0 +1,2014 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Blister Coach — Blood v0.0.19 macOS Live Media Shim Field Notes</title>
+  <style>
+    :root {
+      --bg: #faf8f4;
+      --surface: #ffffff;
+      --surface-alt: #f3efe7;
+      --border: #e5dfd3;
+      --border-strong: #d4cab8;
+      --text: #1f1b16;
+      --text-muted: #5c5346;
+      --accent: #b91c1c;
+      --accent-soft: #fef2f2;
+      --accent-dark: #991b1b;
+      --amber: #c2591a;
+      --amber-soft: #fdf0e6;
+      --green: #15803d;
+      --green-soft: #ecfdf5;
+      --blue: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --shadow: 0 1px 3px rgba(31, 27, 22, 0.06), 0 4px 14px rgba(31, 27, 22, 0.04);
+      --radius: 14px;
+      --radius-sm: 9px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --code-bg: #1c1917;
+      --code-bar: #272220;
+      --code-border: #332d27;
+      --code-text: #f5efe6;
+      --code-muted: #b8ada0;
+    }
+
+    [data-theme="dark"] {
+      --bg: #141210;
+      --surface: #1e1b18;
+      --surface-alt: #27231f;
+      --border: #332d27;
+      --border-strong: #473f36;
+      --text: #f3eee8;
+      --text-muted: #aba092;
+      --accent: #ef4444;
+      --accent-soft: rgba(239, 68, 68, 0.14);
+      --accent-dark: #fca5a5;
+      --amber: #fb923c;
+      --amber-soft: rgba(251, 146, 60, 0.14);
+      --green: #4ade80;
+      --green-soft: rgba(74, 222, 128, 0.12);
+      --blue: #60a5fa;
+      --blue-soft: rgba(96, 165, 250, 0.13);
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.25);
+      --code-bg: #0d0b0a;
+      --code-bar: #181514;
+      --code-border: #2b2520;
+      --code-text: #f3eee8;
+      --code-muted: #9c9184;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text);
+      line-height: 1.62; -webkit-font-smoothing: antialiased;
+    }
+    [hidden] { display: none !important; }
+
+    /* ---------- Top bar ---------- */
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner { max-width: 1120px; margin: 0 auto; padding: 14px 24px 0; }
+    .brand-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo-badge {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: linear-gradient(135deg, #dc2626, #881337);
+      color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 15px;
+      letter-spacing: -0.02em;
+      box-shadow: 0 3px 10px rgba(185, 28, 28, 0.3); flex-shrink: 0;
+    }
+    .brand h1 { font-size: 18px; margin: 0; letter-spacing: -0.02em; line-height: 1.2; }
+    .brand p { font-size: 12.5px; margin: 2px 0 0; color: var(--text-muted); }
+
+    .header-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .pill.blood {
+      background: var(--accent-soft);
+      border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+      color: var(--accent-dark);
+    }
+    .pill.green {
+      background: var(--green-soft);
+      border-color: color-mix(in srgb, var(--green) 30%, transparent);
+      color: var(--green);
+    }
+    .theme-btn {
+      cursor: pointer; border: 1px solid var(--border); background: var(--surface);
+      color: var(--text); padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      font-family: var(--sans);
+    }
+    .theme-btn:hover { background: var(--surface-alt); border-color: var(--border-strong); }
+    .theme-btn:focus-visible, .tab-btn:focus-visible, .copy-btn:focus-visible, .jump-btn:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 2px;
+    }
+
+    .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab-btn {
+      appearance: none; border: none; background: transparent; color: var(--text-muted);
+      font-family: var(--sans); font-size: 13.5px; font-weight: 600; padding: 10px 13px 12px;
+      cursor: pointer; border-bottom: 2.5px solid transparent; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    /* ---------- Layout ---------- */
+    main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 72px; }
+    .tab-panel { display: none; animation: fadeIn 0.2s ease; }
+    .tab-panel.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .section-hero { margin-bottom: 22px; }
+    .section-hero h2 { font-size: 26px; letter-spacing: -0.025em; margin: 0 0 8px; line-height: 1.25; }
+    .section-hero p { margin: 0; font-size: 15.5px; color: var(--text-muted); max-width: 860px; }
+    .section-hero p + p { margin-top: 8px; }
+
+    .grid { display: grid; gap: 16px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(265px, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+    .span-all { grid-column: 1 / -1; }
+    .spacer { height: 20px; }
+    .spacer-sm { height: 12px; }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow);
+      min-width: 0;
+    }
+    .card-soft {
+      background: var(--surface-alt); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px 18px; min-width: 0;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 16.5px; letter-spacing: -0.015em; line-height: 1.3; }
+    .card h4 { margin: 0 0 6px; font-size: 14.5px; line-height: 1.35; }
+    .card p { margin: 0 0 10px; font-size: 14.2px; color: var(--text-muted); }
+    .card p:last-child { margin-bottom: 0; }
+    .card ul, .card ol { margin: 8px 0 0; padding-left: 19px; font-size: 14px; color: var(--text-muted); }
+    .card li { margin-bottom: 6px; }
+    .card li:last-child { margin-bottom: 0; }
+    .card li strong { color: var(--text); }
+    .card > *:first-child { margin-top: 0; }
+
+    .stat-num { font-size: 27px; font-weight: 800; letter-spacing: -0.025em; color: var(--accent); line-height: 1.12; }
+    .stat-num.green { color: var(--green); }
+    .stat-num.blue { color: var(--blue); }
+    .stat-num.amber { color: var(--amber); }
+    .stat-label { font-size: 12.6px; color: var(--text-muted); margin-top: 5px; line-height: 1.45; }
+
+    .callout {
+      border-radius: var(--radius); padding: 16px 20px; border: 1px solid var(--border);
+      display: flex; gap: 14px; align-items: flex-start;
+    }
+    .callout.green { background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 28%, transparent); }
+    .callout.amber { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 30%, transparent); }
+    .callout.blue  { background: var(--blue-soft);  border-color: color-mix(in srgb, var(--blue) 28%, transparent); }
+    .callout.blood { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+    .callout-icon { font-size: 20px; line-height: 1.2; flex-shrink: 0; }
+    .callout-body { min-width: 0; }
+    .callout-body h4 { margin: 0 0 4px; font-size: 14.8px; color: var(--text); }
+    .callout-body p { margin: 0; font-size: 13.8px; color: var(--text-muted); }
+    .callout-body p + p { margin-top: 6px; }
+    .callout-body code { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 6px;
+      font-size: 11.2px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.035em;
+      white-space: nowrap;
+    }
+    .badge.green { background: var(--green-soft); color: var(--green); }
+    .badge.amber { background: var(--amber-soft); color: var(--amber); }
+    .badge.blood { background: var(--accent-soft); color: var(--accent-dark); }
+    .badge.blue  { background: var(--blue-soft);  color: var(--blue); }
+    .badge.neutral { background: var(--surface-alt); color: var(--text-muted); border: 1px solid var(--border); }
+
+    .table-wrap {
+      overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius);
+      background: var(--surface); box-shadow: var(--shadow);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.8px; }
+    th, td { text-align: left; padding: 11px 15px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th {
+      background: var(--surface-alt); font-weight: 700; font-size: 11.8px;
+      text-transform: uppercase; letter-spacing: 0.035em; color: var(--text-muted);
+      white-space: nowrap;
+    }
+    tr:last-child td { border-bottom: none; }
+    td strong { color: var(--text); }
+    td:first-child { color: var(--text); }
+    td code { white-space: normal; overflow-wrap: anywhere; }
+
+    code {
+      font-family: var(--mono); font-size: 12.5px; background: var(--surface-alt);
+      border: 1px solid var(--border); padding: 1px 5px; border-radius: 5px; color: var(--text);
+      overflow-wrap: anywhere;
+    }
+
+    details {
+      background: var(--surface-alt); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 12px 16px; margin-top: 14px;
+    }
+    summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--accent-dark); user-select: none; }
+    details[open] summary { margin-bottom: 8px; }
+    details p, details li { font-size: 13.4px; color: var(--text-muted); }
+    details .code-shell { margin-top: 10px; }
+
+    /* ---------- Code blocks ---------- */
+    pre {
+      margin: 12px 0 0; background: var(--code-bg); color: var(--code-text);
+      border: 1px solid var(--code-border); border-radius: 12px;
+      padding: 15px 16px 16px; overflow-x: auto; font-family: var(--mono);
+      font-size: 12.4px; line-height: 1.62; tab-size: 4;
+    }
+    pre code {
+      background: transparent; border: none; padding: 0; color: inherit;
+      font-size: inherit; border-radius: 0; overflow-wrap: normal; white-space: pre;
+    }
+    .code-shell {
+      margin-top: 12px; background: var(--code-bg); border: 1px solid var(--code-border);
+      border-radius: 12px; overflow: hidden;
+    }
+    .code-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 7px 10px 7px 14px; background: var(--code-bar);
+      border-bottom: 1px solid var(--code-border);
+    }
+    .code-label {
+      font-family: var(--mono); font-size: 11px; color: var(--code-muted);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .copy-btn {
+      cursor: pointer; font-family: var(--sans); font-size: 11.5px; font-weight: 600;
+      color: var(--code-text); background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 7px;
+      padding: 4px 10px; white-space: nowrap; flex-shrink: 0;
+    }
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .copy-btn.copied { color: #86efac; border-color: rgba(134, 239, 172, 0.45); }
+    .code-shell pre { margin: 0; border: 0; border-radius: 0; background: transparent; }
+    .code-shell + details, details + .code-shell { margin-top: 12px; }
+
+    /* ---------- Diagram ---------- */
+    .diagram-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 16px; box-shadow: var(--shadow); overflow-x: auto;
+    }
+    .diagram-box svg { display: block; margin: 0 auto; min-width: 760px; max-width: 100%; height: auto; }
+    .diagram-caption { font-size: 12.5px; color: var(--text-muted); text-align: center; margin: 10px auto 0; max-width: 820px; }
+
+    /* ---------- Bridge / stack cards ---------- */
+    .bridge-card { display: flex; flex-direction: column; }
+    .bridge-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .bridge-head h3 { margin: 0; }
+    .kv { display: flex; gap: 8px; font-size: 13px; color: var(--text-muted); margin: 0 0 6px; }
+    .kv b { color: var(--text); font-weight: 700; min-width: 74px; flex-shrink: 0; }
+
+    /* ---------- Gotchas ---------- */
+    .gotcha {
+      background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--amber);
+      border-radius: var(--radius); padding: 18px 22px; box-shadow: var(--shadow);
+    }
+    .gotcha + .gotcha { margin-top: 14px; }
+    .gotcha-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    .gotcha-num {
+      width: 26px; height: 26px; border-radius: 8px; background: var(--amber-soft); color: var(--amber);
+      display: grid; place-items: center; font-weight: 800; font-size: 12.5px; flex-shrink: 0;
+    }
+    .gotcha-head h3 { margin: 0; font-size: 16px; letter-spacing: -0.012em; flex: 1 1 260px; line-height: 1.35; }
+    .gotcha p { font-size: 14px; color: var(--text-muted); margin: 0 0 8px; }
+    .gotcha p:last-child { margin-bottom: 0; }
+    .gotcha p strong { color: var(--text); }
+    .gotcha .details-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .details-row .badge { white-space: normal; line-height: 1.55; }
+    .gotcha ul { margin: 6px 0 8px; padding-left: 19px; font-size: 14px; color: var(--text-muted); }
+    .gotcha li { margin-bottom: 5px; }
+    .gotcha li strong { color: var(--text); }
+
+    /* ---------- Buttons / wishlist ---------- */
+    .jump-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .jump-btn {
+      cursor: pointer; font-family: var(--sans); font-size: 12.8px; font-weight: 600;
+      padding: 7px 13px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text);
+    }
+    .jump-btn:hover { border-color: var(--accent); color: var(--accent-dark); background: var(--accent-soft); }
+
+    .wish {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 20px 22px; box-shadow: var(--shadow); position: relative;
+    }
+    .wish + .wish { margin-top: 14px; }
+    .wish-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    .wish-head h3 { margin: 0; font-size: 17px; letter-spacing: -0.015em; flex: 1 1 260px; line-height: 1.3; }
+    .prio {
+      display: inline-block; padding: 3px 9px; border-radius: 7px; font-size: 11.5px; font-weight: 800;
+      letter-spacing: 0.03em; flex-shrink: 0;
+    }
+    .prio.p0 { background: var(--accent-soft); color: var(--accent-dark); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+    .prio.p1 { background: var(--amber-soft); color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent); }
+    .prio.p2 { background: var(--blue-soft); color: var(--blue); border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent); }
+    .wish-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 10px; }
+    .wish-cell { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .wish-cell h4 { margin: 0 0 4px; font-size: 12.4px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+    .wish-cell p { margin: 0; font-size: 13.6px; color: var(--text-muted); }
+    .wish-cell p strong { color: var(--text); }
+
+    .checklist { list-style: none; margin: 10px 0 0; padding-left: 0; counter-reset: step; }
+    .checklist li {
+      position: relative; padding: 9px 0 9px 38px; border-bottom: 1px solid var(--border);
+      font-size: 14px; color: var(--text-muted); counter-increment: step; margin: 0;
+    }
+    .checklist li:last-child { border-bottom: none; padding-bottom: 0; }
+    .checklist li::before {
+      content: counter(step); position: absolute; left: 0; top: 9px;
+      width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center;
+      background: var(--accent-soft); color: var(--accent-dark); font-weight: 800; font-size: 12px;
+    }
+    .checklist li strong { color: var(--text); }
+
+    .test-pill-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+    .test-pill {
+      font-family: var(--mono); font-size: 11.5px; padding: 4px 9px; border-radius: 8px;
+      background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-muted);
+    }
+
+    .footer {
+      max-width: 1120px; margin: 0 auto; padding: 0 24px 44px;
+      font-size: 12.6px; color: var(--text-muted);
+    }
+    .footer-inner { border-top: 1px solid var(--border); padding-top: 16px; display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+
+    @media (max-width: 720px) {
+      .topbar-inner { padding: 12px 16px 0; }
+      main { padding: 20px 16px 56px; }
+      .footer { padding: 0 16px 36px; }
+      .section-hero h2 { font-size: 22px; }
+      .card, .gotcha, .wish { padding: 16px 16px; }
+      .grid-4 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+      .brand p { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .tab-panel { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-row">
+        <div class="brand">
+          <div class="logo-badge" aria-hidden="true">BC</div>
+          <div>
+            <h1>Blister Coach — Blood macOS Field Notes</h1>
+            <p>Pure Blood v0.0.19 + a 1,414-line Objective-C shim · Wave-1: 5 packages, 52 tests, 3.4 MB arm64 binary</p>
+          </div>
+        </div>
+        <div class="header-meta">
+          <span class="pill blood">Blood v0.0.19</span>
+          <span class="pill">5 packages · 52 tests</span>
+          <span class="pill">3.4 MB arm64</span>
+          <span class="pill green">Zero std.Unsafe</span>
+          <button class="theme-btn" id="themeToggle" type="button" aria-pressed="false" aria-label="Toggle light and dark theme">🌙 Dark</button>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Blood shim field notes sections">
+        <button class="tab-btn active" role="tab" id="tabbtn-tldr" data-tab="tldr" aria-controls="tab-tldr" aria-selected="true" tabindex="0">1. TL;DR &amp; Metrics</button>
+        <button class="tab-btn" role="tab" id="tabbtn-shim" data-tab="shim" aria-controls="tab-shim" aria-selected="false" tabindex="-1">2. The macOS Shim</button>
+        <button class="tab-btn" role="tab" id="tabbtn-nailed" data-tab="nailed" aria-controls="tab-nailed" aria-selected="false" tabindex="-1">3. What Blood Nailed</button>
+        <button class="tab-btn" role="tab" id="tabbtn-gotchas" data-tab="gotchas" aria-controls="tab-gotchas" aria-selected="false" tabindex="-1">4. Real Gotchas</button>
+        <button class="tab-btn" role="tab" id="tabbtn-manifests" data-tab="manifests" aria-controls="tab-manifests" aria-selected="false" tabindex="-1">5. Manifest Patterns</button>
+        <button class="tab-btn" role="tab" id="tabbtn-wishlist" data-tab="wishlist" aria-controls="tab-wishlist" aria-selected="false" tabindex="-1">6. Wishlist for Blood 1.0</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================================================================ -->
+    <!-- TAB 1 · TL;DR & REAL METRICS                                      -->
+    <!-- ================================================================ -->
+    <section id="tab-tldr" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-tldr">
+      <div class="section-hero">
+        <h2>A pure-Blood macOS guitar tutor — with just 1,414 lines of shim around the edges</h2>
+        <p>
+          <strong>Blister Coach</strong> is a 100% local guitar tutor built in <strong>Blood v0.0.19</strong>.
+          Everything musical — tuner, physical guitar synth, chord theory, drills, mastery, local storage, and Metal UI — is pure Blood.
+          Only the three things macOS keeps to itself live in <code>pkg/mac_av</code>: live webcam frames, live CoreAudio audio I/O, and an optional ONNX Runtime probe.
+        </p>
+        <p>
+          This is the field report we wish we'd had on day one: what Blood already nails, the exact shim we wrote, the sharp edges we hit, and five concrete asks for the Blood team.
+        </p>
+      </div>
+
+      <div class="grid grid-3">
+        <div class="card">
+          <div class="stat-num">5 packages</div>
+          <div class="stat-label"><code>music</code> · <code>dsp</code> · <code>coach</code> · <code>mac_av</code> · <code>app</code> — one workspace, one toolchain</div>
+        </div>
+        <div class="card">
+          <div class="stat-num green">52 passing tests</div>
+          <div class="stat-label">At the Wave-1 checkpoint — 0 failing, 0 skipped. Unit tests need 0 hardware, 0 sockets, 0 files.</div>
+        </div>
+        <div class="card">
+          <div class="stat-num amber">3.4 MB native binary</div>
+          <div class="stat-label"><code>3,514,442</code> bytes · <code>Mach-O 64-bit executable arm64</code></div>
+        </div>
+        <div class="card">
+          <div class="stat-num blue">0</div>
+          <div class="stat-label"><code>std.Unsafe</code> or raw <code>Ptr</code> in Blood — slices cross C FFI as a <code>(ptr, size_t)</code> pair</div>
+        </div>
+        <div class="card">
+          <div class="stat-num">21</div>
+          <div class="stat-label"><code>mac_av_*</code> C entry points mapped 1-to-1 to <code>extern service MacAv</code>; only 58 lines of C header, zero Apple headers leaked</div>
+        </div>
+        <div class="card">
+          <div class="stat-num green">0</div>
+          <div class="stat-label">compile-time link dependencies on ONNX Runtime — optional <code>libonnxruntime.dylib</code> is found with runtime <code>dlopen</code></div>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="callout green">
+        <div class="callout-icon">⚡</div>
+        <div class="callout-body">
+          <h4>The short version</h4>
+          <p>
+            Blood compiles <strong>Objective-C ARC <code>.m</code> files directly</strong> via <code>package.blood</code>, passes <code>[f32]</code> / <code>[u8]</code> slices across the C ABI as <code>(ptr, size_t)</code>, and its built-in packages supplied the tuner (<code>audio.YinDetector</code>), a <code>&lt;0.2¢</code> Karplus-Strong guitar synth (<code>audio.PluckVoice</code>), live texture updates (<code>Window.replace_image</code>), in-memory SQLite (<code>sql.sqlite.Memory</code>), a stubbable HTTP client (<code>http.Client.Stub</code>), and a property shrinker (<code>std.Tape</code>) that caught a real bug on run #1.
+          </p>
+          <p>
+            We only had to bridge the parts macOS owns: capture, audio devices, and the optional ML runtime. The C ABI is narrow enough that the Blood side never needs raw pointers.
+          </p>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <h3 style="font-size: 18px; letter-spacing: -0.015em; margin: 0 0 4px;">What worked shockingly well vs. what needed a shim</h3>
+      <p style="margin: 0 0 12px; color: var(--text-muted); font-size: 14px;">Measured against the real Wave-1 build — nothing on this page is speculative.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Capability</th><th>Verdict</th><th>What we actually did</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>C FFI with slices</strong></td>
+              <td><span class="badge green">Worked natively</span></td>
+              <td><code>[f32]</code> / <code>mut [u8]</code> arrive as <code>(ptr, size_t)</code>. 21 functions, zero <code>std.Unsafe</code>, zero raw pointers.</td>
+            </tr>
+            <tr>
+              <td><strong>Objective-C ARC build</strong></td>
+              <td><span class="badge green">Worked natively</span></td>
+              <td><code>c_sources: ["mac/mac_av.m"]</code> + <code>c_flags: ["-std=c23", "-fobjc-arc"]</code> + Apple <code>frameworks</code> in <code>package.blood</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>Guitar tuner (YIN)</strong></td>
+              <td><span class="badge green">Worked natively</span></td>
+              <td><code>audio.YinDetector</code>: a synthetic 110 Hz open A locks within 2 cents in <code>blood test</code>; the same path runs live on <code>GuitarInput.Live</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>Guitar synth</strong></td>
+              <td><span class="badge green">Worked natively</span></td>
+              <td><code>audio.PluckVoice</code> Karplus-Strong voice, accurate to <code>&lt;0.2¢</code> and <code>@budget(max_heap_allocs: 0)</code>; the 6-string strum test renders non-silent audio.</td>
+            </tr>
+            <tr>
+              <td><strong>Live webcam in the UI</strong></td>
+              <td><span class="badge green">Worked natively</span> <span class="badge neutral">CPU copy</span></td>
+              <td><code>Window.upload_image</code> once, then <code>Window.replace_image</code> for each new frame at ~30 fps (33 ms tick), followed by <code>runner.invalidate</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>Hardware-free tests</strong></td>
+              <td><span class="badge green">Worked natively</span></td>
+              <td><code>provide</code> layers: <code>GuitarInput.SyntheticA2</code>, <code>GuitarOutput.Null</code>, <code>Webcam.Mock</code>, <code>HandTracker.Mock</code>. Swap the plugs, keep the code.</td>
+            </tr>
+            <tr>
+              <td><strong>Zero-IO storage &amp; HTTP tests</strong></td>
+              <td><span class="badge green">Worked natively</span></td>
+              <td><code>sql.sqlite.Memory</code> round-trips the whole local schema; <code>http.Client.Stub</code> verifies LM Studio payloads and offline fallbacks with no sockets.</td>
+            </tr>
+            <tr>
+              <td><strong>Property testing</strong></td>
+              <td><span class="badge green">Worked natively</span></td>
+              <td><code>std.Tape</code> shrinker caught a real Capo-7 cost-model bug on its first run.</td>
+            </tr>
+            <tr>
+              <td><strong>Live mic / Fender input + speaker output</strong></td>
+              <td><span class="badge amber">Needed thin shim</span></td>
+              <td><code>AudioQueue</code> in/out + lock-free 65,536-float SPSC ring buffers + CoreAudio UID device picker (built-in mic vs. 1/4" USB interface).</td>
+            </tr>
+            <tr>
+              <td><strong>Webcam capture + device choice</strong></td>
+              <td><span class="badge amber">Needed thin shim</span></td>
+              <td><code>AVCaptureSession</code> 640×480, prefers the built-in wide-angle camera, BGRA→RGBA8, latest-frame mailbox with <code>cam_seq()</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>Optional ONNX Runtime</strong></td>
+              <td><span class="badge amber">Needed thin shim</span></td>
+              <td>Runtime <code>dlopen</code> + a 2-function ABI prefix; <code>HandTracker.Runtime</code> returns absent hands when the library is missing.</td>
+            </tr>
+            <tr>
+              <td><strong>Raw RGBA → JPEG</strong></td>
+              <td><span class="badge blue">Worked around</span></td>
+              <td><code>image.Image</code> is opaque to application code: wrap RGBA as an in-memory PPM P6 raster, <code>image.decode</code>, then <code>jpeg_encode_420</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>macOS <code>.app</code> bundle + TCC strings</strong></td>
+              <td><span class="badge neutral">Still manual</span></td>
+              <td><code>blood build</code> emits a raw executable; camera/mic permissions need an <code>Info.plist</code> with usage strings and a signed bundle (wishlist item 4).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Where the 52 Wave-1 tests live</h3>
+          <ul>
+            <li><strong><code>pkg/music</code> — 21 tests:</strong> chord parsing, Capo Arranger examples + <code>std.Tape</code> property, ChordPro parser, 28-day curriculum and 30/15-minute session blocks.</li>
+            <li><strong><code>pkg/dsp</code> — 11 tests:</strong> onset detection from <code>PluckVoice</code> strums, beat-timing scoring, chroma chord recognition, String Roll-Call, 4-corner fretboard homography, One-Euro filter.</li>
+            <li><strong><code>pkg/coach</code> — 13 tests:</strong> 5-stage mastery + leech splitting, Wait/Tempo drills, one-minute changes, <code>sql.sqlite.Memory</code> round-trip, blind LM Studio payload, PPM→JPEG hand crop, <code>http.Client.Stub</code> paths.</li>
+            <li><strong><code>pkg/mac_av</code> — 5 tests:</strong> hardware-free layers, device helpers, real CoreAudio enumeration + invalid-index selection + ONNX Runtime probe, <code>StrumTracker</code> hysteresis/cooldown, <code>HandTracker.Mock</code>.</li>
+            <li><strong><code>pkg/app</code> — 2 tests:</strong> live tuner locks onto a synthetic 110 Hz A within 2 cents; the guitar synth renders non-silent Karplus-Strong audio.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Read by interest</h3>
+          <p>Use the tabs above, or jump straight to the part you came for:</p>
+          <div class="jump-row" style="margin-top: 4px;">
+            <button class="jump-btn" type="button" data-goto="shim">How the macOS shim works →</button>
+            <button class="jump-btn" type="button" data-goto="nailed">What Blood already nailed →</button>
+            <button class="jump-btn" type="button" data-goto="gotchas">Real gotchas &amp; workarounds →</button>
+            <button class="jump-btn" type="button" data-goto="manifests">Copy-paste manifests →</button>
+            <button class="jump-btn" type="button" data-goto="wishlist">Wishlist for Blood 1.0 →</button>
+          </div>
+          <p style="margin-top: 14px;"><strong>One-line summary:</strong> keep the hardware shim tiny and behind swappable Blood <code>service</code> / <code>layer</code> plugs, lean on <code>provide</code> for tests, and never link a library that might not be installed.</p>
+        </div>
+      </div>
+
+      <details>
+        <summary>Under the hood · the live app root is just a stack of Blood layers</summary>
+        <p>The production binary is assembled from pure Blood layers in one <code>provide</code> block. Swap <code>.Live</code> for <code>SyntheticA2</code> / <code>Mock</code> / <code>Null</code> and the same code runs in tests with zero hardware.</p>
+        <pre data-file="pkg/app/main.blood"><code>pub fn main() -&gt; u8 {
+    provide {
+        http.Client.Host,
+        http.Call.FromClient,
+        ui.WindowHost,
+        fretcoach.mac_av.MacAv,
+        fretcoach.mac_av.GuitarInput.Live,
+        fretcoach.mac_av.GuitarOutput.Live,
+        fretcoach.mac_av.Webcam.Live,
+        fretcoach.mac_av.HandTracker.Runtime,
+        fretcoach.coach.LocalCoach.LmStudio,
+    } {
+        run_live()
+    }
+}</code></pre>
+      </details>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 2 · THE MACOS SHIM                                            -->
+    <!-- ================================================================ -->
+    <section id="tab-shim" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-shim" hidden>
+      <div class="section-hero">
+        <h2>Three thin bridges, one 58-line C header — and zero raw pointers in Blood</h2>
+        <p>
+          <code>pkg/mac_av</code> is the only non-Blood code in Blister Coach: a C header (58 lines), an Objective-C ARC implementation (737 lines), two Blood binding files (<code>lib.blood</code> 252 lines, <code>ort.blood</code> 353 lines), and a 14-line manifest. Everything the rest of the app sees is a Blood <code>service</code> that can be swapped in tests.
+        </p>
+      </div>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 1000 444" role="img" aria-labelledby="archTitle archDesc">
+          <title id="archTitle">Blister Coach macOS shim architecture</title>
+          <desc id="archDesc">Apple frameworks feed a thin Objective-C shim in pkg/mac_av, which is exposed as Blood FFI services and layers to the pure Blood music, DSP, coach, and app packages. Tests swap hardware layers for synthetic layers via provide.</desc>
+          <defs>
+            <marker id="bcArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+            </marker>
+          </defs>
+
+          <!-- Column A: Apple frameworks -->
+          <rect x="10" y="18" width="176" height="290" rx="12" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.4"/>
+          <text x="98" y="42" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">macOS frameworks</text>
+
+          <rect x="22" y="58" width="152" height="44" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="98" y="76" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">AVFoundation</text>
+          <text x="98" y="91" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">webcam capture</text>
+
+          <rect x="22" y="110" width="152" height="44" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="98" y="128" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">AudioToolbox</text>
+          <text x="98" y="143" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">AudioQueue in / out</text>
+
+          <rect x="22" y="162" width="152" height="44" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="98" y="180" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">CoreAudio</text>
+          <text x="98" y="195" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">device enumeration + UID</text>
+
+          <rect x="22" y="214" width="152" height="44" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="98" y="232" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">libonnxruntime.dylib</text>
+          <text x="98" y="247" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">optional · dlopen only</text>
+
+          <rect x="22" y="266" width="152" height="28" rx="8" fill="var(--green-soft)" stroke="color-mix(in srgb, var(--green) 30%, transparent)"/>
+          <text x="98" y="284" text-anchor="middle" fill="var(--green)" font-size="10" font-weight="700">Never linked at build time</text>
+
+          <line x1="188" y1="160" x2="216" y2="160" stroke="var(--accent)" stroke-width="2.2" marker-end="url(#bcArrow)"/>
+
+          <!-- Column B: pkg/mac_av -->
+          <rect x="222" y="18" width="282" height="290" rx="12" fill="var(--amber-soft)" stroke="var(--amber)" stroke-width="1.6"/>
+          <text x="363" y="42" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="800">pkg/mac_av · thin shim</text>
+
+          <rect x="236" y="58" width="254" height="72" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="363" y="77" text-anchor="middle" fill="var(--text)" font-size="11.8" font-weight="700">mac/mac_av.h — plain C ABI</text>
+          <text x="363" y="95" text-anchor="middle" fill="var(--text-muted)" font-size="10.6">21 functions · only &lt;stdint.h&gt; / &lt;stddef.h&gt;</text>
+          <text x="363" y="111" text-anchor="middle" fill="var(--text-muted)" font-size="10.6">borrowed slices arrive as (ptr, size_t)</text>
+
+          <rect x="236" y="140" width="254" height="72" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="363" y="159" text-anchor="middle" fill="var(--text)" font-size="11.8" font-weight="700">mac/mac_av.m — Objective-C ARC</text>
+          <text x="363" y="177" text-anchor="middle" fill="var(--text-muted)" font-size="10.6">AudioQueue + SPSC ring buffers (65,536 f32)</text>
+          <text x="363" y="193" text-anchor="middle" fill="var(--text-muted)" font-size="10.6">BGRA→RGBA mailbox · os_unfair_lock</text>
+
+          <rect x="236" y="222" width="254" height="72" rx="8" fill="var(--green-soft)" stroke="color-mix(in srgb, var(--green) 32%, transparent)"/>
+          <text x="363" y="243" text-anchor="middle" fill="var(--green)" font-size="12" font-weight="800">Zero std.Unsafe · zero raw Ptr</text>
+          <text x="363" y="261" text-anchor="middle" fill="var(--text-muted)" font-size="10.6">CFBridgingRelease for CoreAudio CFStrings</text>
+          <text x="363" y="277" text-anchor="middle" fill="var(--text-muted)" font-size="10.6">compiled natively by blood build (-fobjc-arc)</text>
+
+          <line x1="506" y1="160" x2="534" y2="160" stroke="var(--accent)" stroke-width="2.2" marker-end="url(#bcArrow)"/>
+
+          <!-- Column C: Blood FFI plugs -->
+          <rect x="540" y="18" width="196" height="290" rx="12" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.7"/>
+          <text x="638" y="42" text-anchor="middle" fill="var(--accent-dark)" font-size="13.5" font-weight="800">Blood FFI plugs</text>
+
+          <rect x="552" y="56" width="172" height="30" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="638" y="76" text-anchor="middle" fill="var(--text)" font-size="11.2" font-weight="700" font-family="var(--mono)">extern service MacAv</text>
+
+          <rect x="552" y="96" width="172" height="24" rx="7" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="638" y="112" text-anchor="middle" fill="var(--text)" font-size="11.3" font-weight="700">GuitarInput</text>
+
+          <rect x="552" y="125" width="172" height="24" rx="7" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="638" y="141" text-anchor="middle" fill="var(--text)" font-size="11.3" font-weight="700">GuitarOutput</text>
+
+          <rect x="552" y="154" width="172" height="24" rx="7" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="638" y="170" text-anchor="middle" fill="var(--text)" font-size="11.3" font-weight="700">Webcam</text>
+
+          <rect x="552" y="183" width="172" height="24" rx="7" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="638" y="199" text-anchor="middle" fill="var(--text)" font-size="11.3" font-weight="700">HandTracker</text>
+
+          <rect x="552" y="220" width="172" height="74" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="638" y="240" text-anchor="middle" fill="var(--text)" font-size="11.3" font-weight="700">Swappable layers</text>
+          <text x="638" y="257" text-anchor="middle" fill="var(--green)" font-size="10.5" font-weight="700">Live → real hardware</text>
+          <text x="638" y="272" text-anchor="middle" fill="var(--text-muted)" font-size="10.3">Silent · SyntheticA2 · Null</text>
+          <text x="638" y="286" text-anchor="middle" fill="var(--text-muted)" font-size="10.3">Mock · Runtime</text>
+
+          <line x1="740" y1="160" x2="768" y2="160" stroke="var(--accent)" stroke-width="2.2" marker-end="url(#bcArrow)"/>
+
+          <!-- Column D: Pure Blood app -->
+          <rect x="774" y="18" width="216" height="290" rx="12" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.5"/>
+          <text x="882" y="42" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="800">Pure Blood app</text>
+
+          <rect x="788" y="56" width="188" height="44" rx="8" fill="var(--surface-alt)" stroke="var(--border)"/>
+          <text x="882" y="75" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">pkg/music · pkg/dsp</text>
+          <text x="882" y="90" text-anchor="middle" fill="var(--text-muted)" font-size="10.2">theory · Capo · chord/onset DSP</text>
+
+          <rect x="788" y="108" width="188" height="44" rx="8" fill="var(--surface-alt)" stroke="var(--border)"/>
+          <text x="882" y="127" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">pkg/coach</text>
+          <text x="882" y="142" text-anchor="middle" fill="var(--text-muted)" font-size="10.3">drills, mastery, sqlite, LM Studio</text>
+
+          <rect x="788" y="160" width="188" height="44" rx="8" fill="var(--surface-alt)" stroke="var(--border)"/>
+          <text x="882" y="179" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">pkg/app</text>
+          <text x="882" y="194" text-anchor="middle" fill="var(--text-muted)" font-size="10.3">Metal UI, tuner, PluckVoice synth</text>
+
+          <rect x="788" y="212" width="188" height="82" rx="8" fill="var(--surface-alt)" stroke="var(--border)"/>
+          <text x="882" y="232" text-anchor="middle" fill="var(--text)" font-size="11.3" font-weight="700">Built-in Blood packages</text>
+          <text x="882" y="250" text-anchor="middle" fill="var(--text-muted)" font-size="10.3">pkg/audio · YinDetector · PluckVoice</text>
+          <text x="882" y="265" text-anchor="middle" fill="var(--text-muted)" font-size="10.3">pkg/ui · Window.replace_image</text>
+          <text x="882" y="280" text-anchor="middle" fill="var(--text-muted)" font-size="10.3">sql.sqlite · http · image</text>
+
+          <!-- Bottom band: tests -->
+          <rect x="10" y="326" width="980" height="102" rx="14" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.4"/>
+          <text x="500" y="351" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">Hardware-free tests: swap the plugs with provide { ... }</text>
+
+          <rect x="26" y="366" width="166" height="30" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="109" y="385" text-anchor="middle" fill="var(--text)" font-size="10.6" font-weight="700" font-family="var(--mono)">GuitarInput.SyntheticA2</text>
+
+          <rect x="199" y="366" width="148" height="30" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="273" y="385" text-anchor="middle" fill="var(--text)" font-size="10.9" font-weight="700" font-family="var(--mono)">GuitarOutput.Null</text>
+
+          <rect x="354" y="366" width="126" height="30" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="417" y="385" text-anchor="middle" fill="var(--text)" font-size="10.9" font-weight="700" font-family="var(--mono)">Webcam.Mock</text>
+
+          <rect x="487" y="366" width="150" height="30" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="562" y="385" text-anchor="middle" fill="var(--text)" font-size="10.7" font-weight="700" font-family="var(--mono)">HandTracker.Mock</text>
+
+          <rect x="644" y="366" width="152" height="30" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="720" y="385" text-anchor="middle" fill="var(--text)" font-size="10.7" font-weight="700" font-family="var(--mono)">sql.sqlite.Memory</text>
+
+          <rect x="803" y="366" width="160" height="30" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="883" y="385" text-anchor="middle" fill="var(--text)" font-size="10.7" font-weight="700" font-family="var(--mono)">http.Client.Stub</text>
+
+          <text x="500" y="415" text-anchor="middle" fill="var(--text-muted)" font-size="10.8">0 hardware needed · 0 sockets · 0 files in unit tests · 52 passing tests at Wave-1</text>
+        </svg>
+        <p class="diagram-caption">Every Apple framework stays behind the C ABI. Blood domain code only ever talks to <code>GuitarInput</code>, <code>GuitarOutput</code>, <code>Webcam</code>, and <code>HandTracker</code>.</p>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="grid grid-3">
+        <div class="card bridge-card">
+          <div class="bridge-head"><h3>1 · AVFoundation webcam</h3><span class="badge amber">ObjC</span></div>
+          <p>A non-blocking latest-frame mailbox for <code>pkg/ui</code>.</p>
+          <ul>
+            <li><strong>Camera choice:</strong> prefers the built-in wide-angle camera so a nearby iPhone Continuity Camera doesn't hijack the feed, then falls back to the default video device.</li>
+            <li><strong>Format:</strong> <code>AVCaptureSessionPreset640x480</code> when supported; output configured for <code>kCVPixelFormatType_32BGRA</code> with <code>alwaysDiscardsLateVideoFrames = YES</code> on a serial dispatch queue.</li>
+            <li><strong>Mailbox:</strong> the delegate converts tightly-packed BGRA → straight RGBA8 into a <code>realloc</code>-grown buffer under <code>os_unfair_lock</code>, updates width/height, and bumps <code>cam_seq</code>.</li>
+            <li><strong>From Blood:</strong> poll <code>seq()</code>, call <code>copy_rgba(mut dst)</code> only when it advances, then <code>upload_image</code> / <code>replace_image</code>. The render loop never waits on AVFoundation.</li>
+          </ul>
+          <details>
+            <summary>Under the hood · camera setup + pixel conversion</summary>
+            <pre data-file="mac/mac_av.m · webcam setup (excerpt)"><code>AVCaptureDevice *device = [AVCaptureDevice defaultDeviceWithDeviceType:AVCaptureDeviceTypeBuiltInWideAngleCamera
+                                                             mediaType:AVMediaTypeVideo
+                                                              position:AVCaptureDevicePositionUnspecified];
+if (device == NULL) {
+    device = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
+}
+// ...
+if ([session canSetSessionPreset:AVCaptureSessionPreset640x480]) {
+    session.sessionPreset = AVCaptureSessionPreset640x480;
+}
+// ...
+output.alwaysDiscardsLateVideoFrames = YES;
+output.videoSettings = @{
+    (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA)
+};
+// BGRA -&gt; straight RGBA8 per row (bytesPerRow-aware):
+drow[i + 0] = srow[i + 2]; // R
+drow[i + 1] = srow[i + 1]; // G
+drow[i + 2] = srow[i + 0]; // B
+drow[i + 3] = 255;         // A</code></pre>
+          </details>
+        </div>
+
+        <div class="card bridge-card">
+          <div class="bridge-head"><h3>2 · CoreAudio audio I/O + picker</h3><span class="badge amber">ObjC</span></div>
+          <p>Real-time guitar in, stereo synth/metronome out, and a real device picker.</p>
+          <ul>
+            <li><strong>Input:</strong> mono float32 LPCM <code>AudioQueue</code>; three ~20 ms buffers (960 frames at 48 kHz, clamped 256–4096) push into a lock-free <strong>65,536-float SPSC ring</strong>. Overflow increments <code>dropped</code> instead of blocking.</li>
+            <li><strong>Output:</strong> stereo interleaved float32; three 512-frame buffers (~10.6 ms each at 48 kHz). The callback pops from a 65,536-float ring and zero-fills any shortfall so underruns are silence, not a trap.</li>
+            <li><strong>Device picker:</strong> enumerates input-capable devices via <code>kAudioHardwarePropertyDevices</code> + input-scope stream configuration, writes UTF-8 names truncated to <code>dst_len - 1</code>, resolves and stores the selected device UID, applies it to a live queue immediately, and re-applies it on every start.</li>
+            <li><strong>Return codes:</strong> <code>0</code> success · <code>-1</code> out-of-range index · <code>-2</code> device exposes no UID. Permission status maps <code>0..3</code> to <code>NotDetermined / Restricted / Denied / Authorized</code>.</li>
+          </ul>
+          <details>
+            <summary>Under the hood · ARC-safe CoreAudio device selection</summary>
+            <pre data-file="mac/mac_av.m · device selection (excerpt)"><code>// AudioObjectGetPropertyData returns a +1 CFStringRef for device name / UID.
+CFStringRef cf_name = NULL;
+UInt32 size = (UInt32)sizeof(cf_name);
+if (AudioObjectGetPropertyData(dev, &amp;addr, 0, NULL, &amp;size, &amp;cf_name) != noErr || cf_name == NULL) {
+    return 0;
+}
+NSString *name = CFBridgingRelease(cf_name); // ownership transferred to ARC
+const char *utf8 = name.UTF8String;
+
+// Applying the preferred input to a live AudioQueue takes the ADDRESS of a CFStringRef:
+CFStringRef new_uid = CFStringCreateWithCString(kCFAllocatorDefault, g_preferred_in_uid, kCFStringEncodingUTF8);
+if (new_uid != NULL) {
+    AudioQueueSetProperty(q, kAudioQueueProperty_CurrentDevice, &amp;new_uid, sizeof(new_uid));
+    CFRelease(new_uid);
+}</code></pre>
+          </details>
+        </div>
+
+        <div class="card bridge-card">
+          <div class="bridge-head"><h3>3 · Graceful <code>dlopen</code> ONNX Runtime</h3><span class="badge green">Optional</span></div>
+          <p>An optional native library that never breaks the build or the first launch.</p>
+          <ul>
+            <li><strong>No headers, no link edge:</strong> <code>mac_av.m</code> declares only the 2-function ABI prefix of <code>OrtApiBase</code> (<code>GetApi</code>, <code>GetVersionString</code>). <code>libonnxruntime</code> is never in <code>frameworks</code>.</li>
+            <li><strong>Lazy probe:</strong> on first call under <code>os_unfair_lock</code>, try <code>/opt/homebrew/lib/libonnxruntime.dylib</code>, then <code>/usr/local/lib/libonnxruntime.dylib</code>, then <code>libonnxruntime.dylib</code> (dyld search paths); resolve <code>OrtGetApiBase</code> with <code>dlsym</code> and cache the version.</li>
+            <li><strong>Absent is fine:</strong> <code>ort_available() == 0</code>, <code>ort_version() == ""</code>, <code>HandTracker.Runtime.is_available() == false</code>, and <code>detect_hands</code> returns two absent hands — no trap, no failed build.</li>
+            <li><strong>Tested both ways:</strong> tests assert <code>ort ∈ {0, 1}</code> and version length 0 when unavailable; with Homebrew's <code>onnxruntime</code> installed the same call returns <code>1</code> plus the version string.</li>
+            <li><strong>Strum logic stays pure:</strong> <code>StrumTracker</code> projects wrist landmark 0 velocity onto image <code>y</code> (down = positive), EMA α = 0.5, Schmitt enter ±1.2, release 0.30, cooldown 0.08 s. <code>HandTracker.Mock</code> drives it with alternating strokes.</li>
+          </ul>
+          <details>
+            <summary>Under the hood · the lazy <code>dlopen</code> probe</summary>
+            <pre data-file="mac/mac_av.m · ONNX Runtime probe"><code>typedef struct {
+    const void *(*GetApi)(uint32_t version);
+    const char *(*GetVersionString)(void);
+} MacAvOrtApiBase;
+typedef const MacAvOrtApiBase *(*MacAvOrtGetApiBaseFn)(void);
+
+static void ort_probe_locked(void) {
+    if (g_ort_checked) return;
+    g_ort_checked = true;
+    static const char *const candidates[] = {
+        "/opt/homebrew/lib/libonnxruntime.dylib",
+        "/usr/local/lib/libonnxruntime.dylib",
+        "libonnxruntime.dylib",
+    };
+    void *handle = NULL;
+    for (size_t i = 0; i &lt; sizeof(candidates) / sizeof(candidates[0]); i++) {
+        handle = dlopen(candidates[i], RTLD_LAZY | RTLD_LOCAL);
+        if (handle != NULL) break;
+    }
+    if (handle == NULL) return;
+
+    dlerror();
+    MacAvOrtGetApiBaseFn get_base = (MacAvOrtGetApiBaseFn)dlsym(handle, "OrtGetApiBase");
+    const char *sym_err = dlerror();
+    if (sym_err != NULL || get_base == NULL) { dlclose(handle); return; }
+    const MacAvOrtApiBase *base = get_base();
+    if (base == NULL) { dlclose(handle); return; }
+
+    g_ort_handle = handle;
+    g_ort_ok = true;
+    // copy base-&gt;GetVersionString() into g_ort_version[64]
+}</code></pre>
+          </details>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Why zero <code>std.Unsafe</code> or raw <code>Ptr</code> was needed</h3>
+          <p>Blood passes borrowed slices across the C ABI as a <strong><code>(ptr, size_t)</code> pair</strong>. That single design choice makes the whole 21-function shim safe from Blood's side:</p>
+          <div class="table-wrap" style="box-shadow: none; margin-top: 10px;">
+            <table>
+              <thead><tr><th>Blood declaration</th><th>C ABI received</th></tr></thead>
+              <tbody>
+                <tr><td><code>fn audio_in_read(mut dst: [f32]) -&gt; u64</code></td><td><code>uint64_t mac_av_audio_in_read(float *dst, size_t dst_len)</code></td></tr>
+                <tr><td><code>fn audio_out_write(src: [f32]) -&gt; u64</code></td><td><code>uint64_t mac_av_audio_out_write(const float *src, size_t src_len)</code></td></tr>
+                <tr><td><code>fn cam_copy_rgba(mut dst: [u8]) -&gt; u64</code></td><td><code>uint64_t mac_av_cam_copy_rgba(uint8_t *dst, size_t dst_len)</code></td></tr>
+                <tr><td><code>fn audio_in_device_name(index: u32, mut dst: [u8]) -&gt; u64</code></td><td><code>uint64_t mac_av_audio_in_device_name(uint32_t index, uint8_t *dst, size_t dst_len)</code></td></tr>
+                <tr><td><code>fn ort_version(mut dst: [u8]) -&gt; u64</code></td><td><code>uint64_t mac_av_ort_version(uint8_t *dst, size_t dst_len)</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <ul>
+            <li>The caller owns the <code>Vec&lt;f32&gt;</code> / <code>Vec&lt;u8&gt;</code>; <code>mut dst</code> borrows it exclusively and C writes within the exact capacity (<code>dst_len</code>) Blood passes.</li>
+            <li>Read-only inputs (<code>src: [f32]</code>, <code>rgba: [u8]</code>) pass <code>const</code> data — no lifetime or aliasing risk.</li>
+            <li>Returns are plain integers: <code>i32</code> status, <code>u64</code> bytes written / frames copied / mailbox sequence.</li>
+            <li>No <code>std.ffi.Ptr</code>, no <code>std.ffi.CSize</code> conversions, no <code>std.Unsafe</code>, no manual allocation on the Blood side. Length checks live on the C side (<code>if (dst == NULL || dst_len == 0) return 0</code>).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Manifest, exact as built</h3>
+          <p>Blood compiles the Objective-C ARC file with the same Clang invocation it uses for C, then links the listed frameworks. <code>symbols: ["mac_av_*"]</code> is a wildcard: every new <code>mac_av_*</code> entry point is authorized automatically.</p>
+          <pre data-file="pkg/mac_av/package.blood"><code>Package {
+    name: "fretcoach_mac_av"
+    caps: []
+    test_caps: []
+    ffi: Ffi {
+        symbols: ["mac_av_*"]
+        macos: Link {
+            c_sources: ["mac/mac_av.m"]
+            include_dirs: ["mac"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: [
+                "Foundation", "AVFoundation", "CoreMedia", "CoreVideo",
+                "AudioToolbox", "CoreAudio"
+            ]
+        }
+    }
+}</code></pre>
+          <ul>
+            <li><code>CoreAudio</code> was added when device enumeration moved from <code>AVCaptureDevice</code> to <code>AudioObjectGetPropertyData</code>; <code>CoreMedia</code> + <code>CoreVideo</code> cover the webcam delegate's <code>CMSampleBufferRef</code> / <code>CVPixelBufferRef</code>.</li>
+            <li>The header <code>mac/mac_av.h</code> includes only <code>&lt;stddef.h&gt;</code> and <code>&lt;stdint.h&gt;</code> — no Apple headers leak to callers.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="callout blue">
+        <div class="callout-icon">🧪</div>
+        <div class="callout-body">
+          <h4>Fast syntax loop for the Objective-C bridge</h4>
+          <p>Check the shim in about a second without waiting for a full Blood build: <code>clang -std=c23 -fobjc-arc -Wall -Wextra -fsyntax-only -I pkg/mac_av/mac pkg/mac_av/mac/mac_av.m</code> — clean (zero warnings) with Apple Clang 21. Then <code>blood test pkg/mac_av</code> links and runs the real shim so a <code>provide { MacAv }</code> test can exercise CoreAudio enumeration, invalid-index selection, and the <code>dlopen</code> probe against live system APIs.</p>
+        </div>
+      </div>
+
+      <details>
+        <summary>Under the hood · the complete 21-function <code>extern service MacAv</code></summary>
+        <p>This is the entire FFI boundary between Blood and the shim. Notice every buffer is a slice and every return is a plain integer.</p>
+        <pre data-file="pkg/mac_av/lib.blood · extern service MacAv"><code>pub extern service MacAv {
+    fn mic_auth_status() -&gt; i32 = "mac_av_mic_auth_status"
+    fn cam_auth_status() -&gt; i32 = "mac_av_cam_auth_status"
+
+    fn audio_in_start(sample_rate: u32) -&gt; i32 = "mac_av_audio_in_start"
+    fn audio_in_stop() -&gt; () = "mac_av_audio_in_stop"
+    fn audio_in_read(mut dst: [f32]) -&gt; u64 = "mac_av_audio_in_read"
+    fn audio_in_dropped() -&gt; u64 = "mac_av_audio_in_dropped"
+
+    fn audio_out_start(sample_rate: u32) -&gt; i32 = "mac_av_audio_out_start"
+    fn audio_out_stop() -&gt; () = "mac_av_audio_out_stop"
+    fn audio_out_write(src: [f32]) -&gt; u64 = "mac_av_audio_out_write"
+    fn audio_out_buffered() -&gt; u64 = "mac_av_audio_out_buffered"
+
+    fn cam_start() -&gt; i32 = "mac_av_cam_start"
+    fn cam_stop() -&gt; () = "mac_av_cam_stop"
+    fn cam_width() -&gt; u32 = "mac_av_cam_width"
+    fn cam_height() -&gt; u32 = "mac_av_cam_height"
+    fn cam_seq() -&gt; u64 = "mac_av_cam_seq"
+    fn cam_copy_rgba(mut dst: [u8]) -&gt; u64 = "mac_av_cam_copy_rgba"
+
+    fn audio_in_device_count() -&gt; u32 = "mac_av_audio_in_device_count"
+    fn audio_in_device_name(index: u32, mut dst: [u8]) -&gt; u64 = "mac_av_audio_in_device_name"
+    fn audio_in_select_device(index: u32) -&gt; i32 = "mac_av_audio_in_select_device"
+
+    fn ort_available() -&gt; i32 = "mac_av_ort_available"
+    fn ort_version(mut dst: [u8]) -&gt; u64 = "mac_av_ort_version"
+}</code></pre>
+      </details>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 3 · WHAT BLOOD ALREADY NAILED                                 -->
+    <!-- ================================================================ -->
+    <section id="tab-nailed" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-nailed" hidden>
+      <div class="section-hero">
+        <h2>What Blood already gave us for free</h2>
+        <p>
+          The surprising part wasn't that we needed a shim — it's how little we needed. Blood's standard library supplied a tuner, a physical guitar synth, a phase vocoder, live texture replacement, in-memory SQLite, a stubbable HTTP client, and a property shrinker that found a real bug on its first run.
+        </p>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <div class="bridge-head"><h3><code>audio.YinDetector</code></h3><span class="badge green">pkg/audio</span></div>
+          <p>Zero-allocation YIN pitch estimation (<code>@budget(max_heap_allocs: 0)</code> on <code>span</code> and <code>detect</code>), bundled with Blood.</p>
+          <ul>
+            <li><strong>The real input requirement is <code>span()</code>, not <code>window</code>.</strong> <code>span() = window + tau_max</code>; for 48 kHz / 70–1200 Hz / window 1024 that's ~1710 samples, which is exactly what reaches Low E2 (82.4 Hz).</li>
+            <li><strong>Rolling window pattern:</strong> keep 4096 samples of history, feed the newest 2048-sample slice to <code>detect</code>. A 1024-sample slice silently returns <code>.None</code>.</li>
+            <li><strong>Proven in tests:</strong> synthetic open A (110 Hz) locks within 2 cents with zero hardware; the same <code>LiveTuner.poll()</code> runs live on <code>GuitarInput.Live</code>.</li>
+          </ul>
+          <details>
+            <summary>Under the hood · <code>LiveTuner</code> setup and detect slice</summary>
+            <pre data-file="pkg/app/tuner.blood · excerpt"><code>pub fn LiveTuner.new() -&gt; LiveTuner {
+    // 1024-sample YIN window at 48 kHz -&gt; span() ~1710 samples &lt;= 2048,
+    // catches Low E2 (82.4 Hz) cleanly!
+    LiveTuner {
+        detector: audio.YinDetector.new(48000u32, 70.0, 1200.0, 1024)
+        window: Vec.filled(4096, 0.0)
+        scratch: Vec.filled(2048, 0.0)
+        capo: 0
+        status: TunerStatus.idle(0.0)
+    }
+}
+
+// in LiveTuner.poll(): shift new GuitarInput samples into the 4096 rolling window...
+let slice = t.window.view_of()[2048..4096]
+if t.detector.detect(slice) is .Some(reading) {
+    if reading.clarity &gt;= 0.72 &amp;&amp; reading.hz &gt;= 70.0 &amp;&amp; reading.hz &lt;= 1150.0 {
+        let (s_idx, cents) = match_guitar_string(reading.hz, t.capo)
+        // ... report in-tune when cents.abs() &lt;= 5.0
+    }
+}</code></pre>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="bridge-head"><h3><code>audio.PluckVoice</code> + <code>phase_vocoder_stretch</code></h3><span class="badge green">pkg/audio</span></div>
+          <p>A studio-grade Karplus-Strong plucked string and pitch tools in the standard library.</p>
+          <ul>
+            <li><strong>Tuning accuracy:</strong> <code>&lt;0.2¢</code> fundamental accuracy (<code>&lt;&lt; 1 cent</code>) even above E6 = 1318.5 Hz, via closed-form allpass fractional-delay tuning, zero-phase symmetric 3-tap loop damping, cyclic pick-position comb, and plectrum brightness shaping.</li>
+            <li><strong>Zero-allocation:</strong> <code>@budget(max_heap_allocs: 0)</code>. <code>pkg/app</code> drives 6 voices with a 24 ms per-string acoustic strum roll; the test confirms non-silent output on a chord strum.</li>
+            <li><strong>Practice tools:</strong> <code>phase_vocoder_stretch(x, stretch)</code> time-stretches 0.25×–4× at constant pitch; <code>phase_vocoder_pitch_shift</code> handles ±24 semitones — ready for slow-practice loops and take review.</li>
+          </ul>
+          <details>
+            <summary>Under the hood · triggering a capo-aware open string</summary>
+            <pre data-file="pkg/app/synth.blood · excerpt"><code>let hz = fretcoach.music.capo_string_hz(string_idx, capo).to_f32()
+g.seed += 17
+let pan: f32 = (string_idx.to_f32() - 2.5) * 0.12
+g.voices[string_idx].trigger(hz, 0.75, pan, g.damping, 0.28, g.brightness, 0.20, g.seed)
+
+// phase vocoder in pkg/audio: PV_FFT_N = 2048, PV_HOP = 512
+pub fn phase_vocoder_stretch(x: [f32], stretch: f32) -&gt; Vec&lt;f32&gt; {
+    // stretch clamped to [0.25, 4.0]; result holds round(x.len() * stretch) samples
+    vocoder_stretch_bins(x, clamp_f32(stretch, 0.25, 4.0).to_f64(), PV_FFT_N / 2)
+}</code></pre>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="bridge-head"><h3><code>Window.replace_image</code></h3><span class="badge green">pkg/ui</span></div>
+          <p>Live webcam frames in a native Metal window at ~30 fps.</p>
+          <ul>
+            <li><strong>Upload once, replace in place:</strong> <code>upload_image(px, w, h)</code> allocates the <code>ui.ImageId</code>; <code>replace_image(id, px, w, h)</code> updates the same texture for each new frame, followed by <code>runner.invalidate(ui.app.MAIN)</code>. In <code>pkg/ui</code>, <code>upload_image</code> is literally <code>replace_image(ImageId.none(), ...)</code>.</li>
+            <li><strong>Driven by a 33 ms tick:</strong> <code>sh.every("tick", std.time.millis(33), Msg.Tick)</code>, so ~30 fps without blocking on AVFoundation.</li>
+            <li><strong>Zero-copy-friendly pairing with the slice FFI:</strong> <code>copy_rgba(mut state.cam_buf.items.slice_mut(0, need))</code> writes straight into a reusable <code>Vec&lt;u8&gt;</code>; no per-frame allocation on the Blood side.</li>
+          </ul>
+          <details>
+            <summary>Under the hood · the whole webcam frame pump</summary>
+            <pre data-file="pkg/app/main.blood · excerpt"><code>if state.cam_running {
+    let latest_seq = fretcoach.mac_av.Webcam.seq()
+    if latest_seq &gt; state.cam_seq {
+        let w = fretcoach.mac_av.Webcam.width()
+        let h = fretcoach.mac_av.Webcam.height()
+        let need: u64 = w.to_u64() * h.to_u64() * 4
+        if need &gt; 0 &amp;&amp; need &lt;= state.cam_buf.len() {
+            let copied = fretcoach.mac_av.Webcam.copy_rgba(mut state.cam_buf.items.slice_mut(0, need))
+            if copied &gt; 0 {
+                state.cam_w = w
+                state.cam_h = h
+                state.cam_seq = copied
+                let _ = runner.with_window(ui.app.MAIN) { mut win =&gt;
+                    let px = state.cam_buf.view_of()[0..need]
+                    if state.cam_img.is_none() {
+                        state.cam_img = win.upload_image(px, w.to_u64(), h.to_u64())
+                    } else {
+                        state.cam_img = win.replace_image(state.cam_img, px, w.to_u64(), h.to_u64())
+                    }
+                }
+                runner.invalidate(ui.app.MAIN)
+            }
+        }
+    }
+}</code></pre>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="bridge-head"><h3><code>provide</code> hardware-free layers</h3><span class="badge blue">testing</span></div>
+          <p>Services are plugs; tests swap in deterministic hardware.</p>
+          <ul>
+            <li><strong>Audio &amp; vision mocks:</strong> <code>GuitarInput.SyntheticA2</code> emits a clean 110 Hz sine and exposes two deterministic device names; <code>GuitarInput.Silent</code>, <code>GuitarOutput.Null</code>, <code>Webcam.Mock</code> (4×4 RGBA pattern), and <code>HandTracker.Mock</code> (layer-local <code>Atomic&lt;u64&gt;</code> frame counter → alternating strums) cover the rest.</li>
+            <li><strong>Stack them:</strong> <code>provide { GuitarInput.SyntheticA2, GuitarOutput.Null, Webcam.Mock }</code> runs the whole audio/vision path in milliseconds.</li>
+            <li><strong>Still test the real shim:</strong> <code>provide { MacAv }</code> links the Objective-C code and exercises real CoreAudio enumeration + the <code>dlopen</code> probe in <code>blood test</code>.</li>
+          </ul>
+          <details>
+            <summary>Under the hood · a zero-hardware test</summary>
+            <pre data-file="pkg/mac_av/lib.blood · test"><code>test "hardware-free GuitarInput.SyntheticA2 and Webcam.Mock work with zero hardware" {
+    provide { GuitarInput.SyntheticA2, GuitarOutput.Null, Webcam.Mock } {
+        assert GuitarInput.start(48000) == 0
+        assert GuitarInput.auth_status() == .Authorized
+        let buf: Vec&lt;f32&gt; = Vec.filled(1024, 0.0)
+        let n = GuitarInput.read(mut buf.items.slice_mut(0, 1024))
+        assert n == 1024
+        assert buf[10] &gt; 0.0
+
+        assert Webcam.start() == 0
+        assert Webcam.width() == 4
+        let pixels: Vec&lt;u8&gt; = Vec.filled(64, 0)
+        assert Webcam.copy_rgba(mut pixels.items.slice_mut(0, 64)) == 1
+        assert pixels[3] == 255
+    }
+}</code></pre>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="bridge-head"><h3><code>sql.sqlite.Memory</code></h3><span class="badge blue">pkg/sql</span></div>
+          <p>The same <code>sql.Db</code> helpers as production, with zero files.</p>
+          <ul>
+            <li><strong>One seam:</strong> every helper in <code>pkg/coach/store.blood</code> only needs <code>sql.Db</code>, and <code>@derive(sql.Row)</code> maps rows directly to structs. Production opens <code>sql.sqlite.Open(path)</code>; tests use <code>provide { sql.sqlite.Memory }</code>.</li>
+            <li><strong>Whole schema in one test:</strong> profiles, mastery, songs, sessions, and takes round-trip entirely in memory — no temp files, no cleanup, no filesystem capability in the test.</li>
+            <li><strong>Real SQL still runs:</strong> <code>sql.exec_script(SCHEMA_*)</code> creates the same tables, foreign keys, and defaults as production.</li>
+          </ul>
+          <details>
+            <summary>Under the hood · in-memory schema round-trip</summary>
+            <pre data-file="pkg/coach/coach_tests.blood · excerpt"><code>test "bsqlite schema, mastery, profiles, songs, sessions, and takes round-trip in Memory" {
+    provide { sql.sqlite.Memory } {
+        init_schema()
+        // insert + reload profiles, mastery rows, songs, sessions, and takes
+        // through sql.Db / @derive(sql.Row) structs -- no path, no files
+    }
+}</code></pre>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="bridge-head"><h3><code>http.Client.Stub</code></h3><span class="badge blue">pkg/http</span></div>
+          <p>The local LM Studio client is testable without LM Studio or a socket.</p>
+          <ul>
+            <li><strong>Route-level stubbing:</strong> <code>http.ClientStubConfig.empty().with_route(http.StubRoute.text(...))</code>; stack <code>provide { http.Client.Stub(move cfg), http.Call.FromClient, LocalCoach.LmStudio }</code>.</li>
+            <li><strong>Inspect the real payload:</strong> <code>http.ClientStubCtrl.request_count()</code> / <code>.requests()</code> verify the blind prompt, <code>reasoning: off</code>, <code>temperature: 0.0</code>, the <code>data:image/jpeg;base64,/9j/...</code> hand crop, and JSON escaping of model names. <code>.clear_routes()</code> + <code>.add_route(...)</code> switch scenarios.</li>
+            <li><strong>Failure paths too:</strong> <code>http.StubRoute.err(..., http.RequestError.Connect { detail: "connection refused" })</code> and HTTP 500 routes drive deterministic offline fallbacks — and the test asserts the request count stays put when an incomplete frame fails before any request is made.</li>
+          </ul>
+          <details>
+            <summary>Under the hood · stubbed LM Studio round-trip</summary>
+            <pre data-file="pkg/coach/coach_tests.blood · excerpt"><code>let cfg: http.ClientStubConfig = http.ClientStubConfig.empty().with_route(
+    http.StubRoute.text(
+        http.Method.Post,
+        http.StubMatch.Exact { path: "/api/v1/chat" },
+        200u16,
+        reply_body,
+    ),
+)
+provide { http.Client.Stub(move cfg), http.Call.FromClient, LocalCoach.LmStudio } {
+    let rgba: Vec&lt;u8&gt; = synthetic_hand_crop(16u64, 12u64)
+    let reply: FormCheckReply = LocalCoach.check_form_rgba(rgba.view_of(), 16u64, 12u64)
+    assert reply.confident
+    assert http.ClientStubCtrl.request_count() == 1u64
+    let reqs: Vec&lt;http.ClientRequest&gt; = http.ClientStubCtrl.requests()
+    let req: http.ClientRequest = reqs[0u64].clone()
+    assert req.url == "http://127.0.0.1:1234/api/v1/chat"
+    assert req.method == http.Method.Post
+    // req.body is http.ClientBody.Json { data } with the blind payload
+}</code></pre>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="bridge-head"><h3><code>std.Tape</code> property shrinker</h3><span class="badge blood">Found a real bug</span></div>
+          <p>It found a real scoring bug before we wrote a single example for it.</p>
+          <ul>
+            <li><strong>How it's written:</strong> <code>test "..." (seed: u64, mut random: std.Tape)</code>, then <code>random.pick(12)</code> chooses a key and the test builds a 1–5–6m–4 progression in that key.</li>
+            <li><strong>Run #1 catch:</strong> the Capo Arranger property test surfaced a cost-model tradeoff where a <strong>Capo-7</strong> arrangement could beat a lower-capo arrangement that used a substitution. The weights price substitutions at <code>80</code>, while a high capo above fret 5 costs only <code>(capo - 5) * 8</code> plus <code>capo</code> and the key-family penalty.</li>
+            <li><strong>Minimal counterexample:</strong> shrinking reduced it to the key/progression that exposed the tradeoff; the weights were fixed and the test now guards <code>shape.transpose(capo) == sounding</code> for every un-substituted chord. Replay tokens (blood test --replay ...) keep regressions deterministic.</li>
+          </ul>
+          <details>
+            <summary>Under the hood · the property that caught it</summary>
+            <pre data-file="pkg/music/capo_tests.blood"><code>test "property: every un-substituted chord satisfies shape + capo == sounding" (seed: u64, mut random: std.Tape) {
+    let key_semi = random.pick(12).to_u8()
+    let key = PitchClass.from_semitone(key_semi)
+    // Generate a classic 1-5-6m-4 progression in a random major key.
+    let prog = [
+        Chord.new(key, .Major),
+        Chord.new(key.transpose(7), .Major),
+        Chord.new(key.transpose(9), .Minor),
+        Chord.new(key.transpose(5), .Major),
+    ]
+    let arr = arrange_month1(prog, 11)
+    assert arr.unplayable_count == 0
+    assert arr.substitution_count == 0
+    for item in arr.chords {
+        assert is_month1_shape(item.shape)
+        assert item.shape.transpose(arr.capo) == item.sounding
+    }
+}</code></pre>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="bridge-head"><h3><code>pkg/music</code> + <code>pkg/dsp</code> doing real work</h3><span class="badge green">100% Blood</span></div>
+          <p>Music theory and signal processing stayed pure Blood with no shortcuts.</p>
+          <ul>
+            <li><strong>Capo Arranger:</strong> maps songs to Month-1 open shapes — Let It Be (C–G–Am–F) → Capo 5 G shapes, Stand By Me → Capo 2, Three Little Birds → open at Capo 0, F minor pop → Capo 1 — and proves the math with the <code>std.Tape</code> property.</li>
+            <li><strong>ChordPro 6 parser:</strong> directives (<code>{title}</code>, <code>{capo}</code>, section markers, short + long aliases), inline <code>[G]</code> chords, and plain chords-over-lyrics fallback.</li>
+            <li><strong>DSP:</strong> spectral-flux <code>OnsetDetector</code> (fires once per <code>PluckVoice</code> strum), beat-timing classification, lesson-constrained chroma chord recognition (G/C/D/Em from synthesized strums), String Roll-Call verdicts (Clean / Muted / WrongPitch / TooQuiet), 4-corner fretboard homography (0.5 px round-trip), and a One-Euro landmark filter.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <h3 style="font-size: 18px; letter-spacing: -0.015em; margin: 0 0 4px;">The Wave-1 test inventory: 52 test blocks, all green</h3>
+      <p style="margin: 0 0 12px; color: var(--text-muted); font-size: 14px;">Five workspace packages, one <code>blood test</code> workflow, zero hardware, zero network, zero files in unit tests.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Package</th><th>Tests</th><th>Representative coverage</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong><code>pkg/music</code></strong></td>
+              <td><strong>21</strong></td>
+              <td>Chord parsing (sharps, flats, minor, extensions), Capo Arranger song examples, <code>std.Tape</code> property, ChordPro directives/aliases/plain-text parsing, 28-day curriculum, 30- and 15-minute session blocks, strum levels.</td>
+            </tr>
+            <tr>
+              <td><strong><code>pkg/dsp</code></strong></td>
+              <td><strong>11</strong></td>
+              <td><code>OnsetDetector</code> on one and two <code>PluckVoice</code> strums, beat timing verdicts, chroma chord candidates for G/C/D/Em, wrong-chord and silence rejection, String Roll-Call Clean/WrongPitch/Muted/TooQuiet, homography round-trip + fingertip mapping, One-Euro filter.</td>
+            </tr>
+            <tr>
+              <td><strong><code>pkg/coach</code></strong></td>
+              <td><strong>13</strong></td>
+              <td>5-stage mastery + 3×2 rule + leech splitting, Wait/Tempo mode promotion and bounds, one-minute changes, <code>sql.sqlite.Memory</code> schema round-trip, base64 RFC 4648 vectors, RGBA→PPM→JPEG encode + decode-back, blind LM Studio payload, <code>http.Client.Stub</code> success/error/fallback/recap paths, offline fallbacks.</td>
+            </tr>
+            <tr>
+              <td><strong><code>pkg/mac_av</code></strong></td>
+              <td><strong>5</strong></td>
+              <td>Hardware-free <code>SyntheticA2</code> / <code>Null</code> / <code>Webcam.Mock</code>, device name/select helpers on mock layers, live <code>MacAv</code> CoreAudio enumeration + invalid-index selection + ONNX Runtime <code>dlopen</code> probe, <code>StrumTracker</code> Down/Up hysteresis / sustained-sweep / jitter / cooldown, <code>HandTracker.Mock</code> alternating events.</td>
+            </tr>
+            <tr>
+              <td><strong><code>pkg/app</code></strong></td>
+              <td><strong>2</strong></td>
+              <td><code>LiveTuner</code> locks onto synthetic 110 Hz open A within 2 cents with zero hardware; <code>GuitarSynth</code> renders non-silent Karplus-Strong audio on a chord strum.</td>
+            </tr>
+            <tr>
+              <td><strong>Total</strong></td>
+              <td><strong>52</strong></td>
+              <td><strong>52 passing · 0 failing · 0 skipped at the Wave-1 checkpoint</strong>, plus a clean <code>clang -Wall -Wextra -fsyntax-only</code> on <code>mac_av.m</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 4 · REAL GOTCHAS & WORKAROUNDS                                -->
+    <!-- ================================================================ -->
+    <section id="tab-gotchas" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-gotchas" hidden>
+      <div class="section-hero">
+        <h2>The sharp edges we actually hit — and the exact workaround for each</h2>
+        <p>
+          Nothing here is hypothetical. Each entry is a real Blood v0.0.19 friction point from building the shim, DSP, coach, and app, with the code that got us past it.
+        </p>
+      </div>
+
+      <div class="gotcha">
+        <div class="gotcha-head">
+          <div class="gotcha-num">1</div>
+          <h3><code>YinDetector</code> wants <code>span()</code>, not <code>window</code></h3>
+          <span class="badge amber">audio</span>
+        </div>
+        <p><strong>What we hit:</strong> we constructed <code>audio.YinDetector.new(48000, 70.0, 1200.0, 1024)</code> and fed it 1024-sample slices. Low guitar strings silently returned <code>.None</code>, even though the window size was 1024.</p>
+        <p><strong>Why:</strong> <code>detect</code> requires <code>x.len() &gt;= span()</code>, where <code>span() = window + tau_max</code>. At 48 kHz with a 70 Hz minimum, <code>tau_max = 48000 / 70 + 1 = 686</code>, so <code>span() = 1710</code>. A shorter slice returns <code>.None</code> by design rather than warning.</p>
+        <p><strong>Workaround:</strong> keep a rolling <strong>4096-sample</strong> history from <code>GuitarInput.read</code> and feed the newest <strong>2048-sample</strong> slice to <code>detect</code>. Check <code>detector.span()</code> whenever you change the tuning range; 2048 covers <code>span() = 1710</code> comfortably and reaches Low E2 (82.4 Hz).</p>
+        <pre data-file="pkg/app/tuner.blood · excerpt"><code>// 1024-sample YIN window at 48 kHz -&gt; span() ~1710 samples &lt;= 2048
+detector: audio.YinDetector.new(48000u32, 70.0, 1200.0, 1024)
+window: Vec.filled(4096, 0.0)   // rolling history
+scratch: Vec.filled(2048, 0.0)  // latest read from GuitarInput
+
+// each poll: read up to 2048 new samples, shift them into the 4096 window,
+// then detect on the newest half:
+let slice = t.window.view_of()[2048..4096]
+if t.detector.detect(slice) is .Some(reading) { /* reading.hz, reading.clarity */ }</code></pre>
+      </div>
+
+      <div class="gotcha">
+        <div class="gotcha-head">
+          <div class="gotcha-num">2</div>
+          <h3><code>image.Image</code> is opaque — raw RGBA can't go straight to JPEG</h3>
+          <span class="badge amber">image / FFI</span>
+        </div>
+        <p><strong>What we hit:</strong> webcam hand crops arrive as RGBA8 (<code>[u8]</code>), but <code>image.jpeg_encode_420(source: Image, quality)</code> takes an <code>image.Image</code> whose fields are private to the standard library. Application code can't write <code>image.Image { w, h, pixels }</code> and there is no public <code>from_rgba</code> constructor.</p>
+        <p><strong>Workaround:</strong> wrap the RGBA buffer as an in-memory <strong>PPM P6</strong> raster (<code>P6\n&lt;w&gt; &lt;h&gt;\n255\n</code> + RGB bytes), call <code>image.decode(ppm, image.Caps.default())?</code>, then <code>image.jpeg_encode_420(decoded, 85)?</code>. It costs one RGB copy plus a PPM decode, but keeps the pipeline pure Blood, checks dimensions up front, and produces a baseline 4:2:0 JPEG for the base64 <code>data:image/jpeg;base64,...</code> URL.</p>
+        <pre data-file="pkg/coach/lm_studio.blood · encode_hand_crop_jpeg"><code>pub fn encode_hand_crop_jpeg(rgba: [u8], w: u64, h: u64) -&gt; Vec&lt;u8&gt; fails { image.Error } {
+    if w == 0u64 || h == 0u64 { fail image.Error.Unsupported }
+    if w &gt; 0xffff_ffffu64 || h &gt; 0xffff_ffffu64 { fail image.Error.Unsupported }
+    let n: u64 = image.pixel_bytes(w.to_u32(), h.to_u32(), image.MAX_RASTER_PIXELS)?
+    if rgba.len() != n { fail image.Error.Malformed }
+
+    let pixels: u64 = n / 4u64
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(32u64 + pixels * 3u64)
+    b.push_str("P6\n")
+    b.push_u64(w)
+    b.push_byte(' ')
+    b.push_u64(h)
+    b.push_str("\n255\n")
+    for i in 0u64..pixels {
+        let p: u64 = i * 4u64
+        b.push_byte(rgba[p])        // R (alpha is dropped)
+        b.push_byte(rgba[p + 1u64]) // G
+        b.push_byte(rgba[p + 2u64]) // B
+    }
+    let ppm: Vec&lt;u8&gt; = b.into_vec()
+    let decoded: image.Image = image.decode(ppm, image.Caps.default())?
+    image.jpeg_encode_420(decoded, HAND_CROP_JPEG_QUALITY)? // 85
+}</code></pre>
+        <div class="details-row">
+          <span class="badge green">Test: SOI 0xFFD8 + EOI 0xFFD9</span>
+          <span class="badge green">Test: decode → ppm_encode starts with <code>P6\n16 12\n255\n</code></span>
+          <span class="badge green">Test: base64 starts with <code>/9j/</code></span>
+          <span class="badge green">Test: short buffer → Malformed, zero dims → Unsupported</span>
+        </div>
+      </div>
+
+      <div class="gotcha">
+        <div class="gotcha-head">
+          <div class="gotcha-num">3</div>
+          <h3><code>str</code> slices are borrowed views — storing one trips <code>view_escapes</code></h3>
+          <span class="badge amber">ownership</span>
+        </div>
+        <p><strong>What we hit:</strong> taking <code>trimmed[1..trimmed.len() - 1]</code> from a trimmed line and storing or splitting it beyond the lender's lifetime produced <code>view_escapes</code> ("a view stored, returned or passed where it outlives its lender").</p>
+        <p><strong>Workaround:</strong> call <code>.clone()</code> at the boundary where the view must be owned; or return <code>-&gt; view T</code> when the function genuinely only lends a sub-slice of its argument. When bytes come from a <code>Vec&lt;u8&gt;</code> scratch buffer, wrap them with <code>std.text.from_utf8_lossy(...)</code>. Bind <code>.clone()</code> where the lifetime escapes, not everywhere.</p>
+        <pre data-file="pkg/music/chordpro.blood · excerpt"><code>let trimmed = raw_line.trim()
+if looks_like_directive(trimmed) {
+    // trimmed[1..len - 1] is a view into trimmed; .clone() makes it owned
+    let inner = trimmed[1..trimmed.len() - 1].clone()
+    let parts = std.text.splitn(inner, ":", 2)
+    let name = std.text.lower(std.text.trim(parts[0]))
+    let value = if parts.len() &gt; 1 { std.text.trim(parts[1]) } else { "" }
+    // ...
+}</code></pre>
+      </div>
+
+      <div class="gotcha">
+        <div class="gotcha-head">
+          <div class="gotcha-num">4</div>
+          <h3><code>large_copy_struct</code> lint: keep <code>Copy</code> types at or under 64 bytes</h3>
+          <span class="badge amber">lint</span>
+        </div>
+        <p><strong>What we hit:</strong> by-value copies of structs larger than <strong>64 bytes</strong> trip Blood's <code>large_copy_struct</code> lint.</p>
+        <p><strong>Why it's real:</strong> Blood's own standard library holds the same line on purpose — <code>ui.Box</code> is intentionally non-<code>Copy</code> at 112 bytes; <code>dtcg.spec</code> at 68 bytes, <code>ui</code> theme structs at 264–268 bytes, and <code>inspect.metrics</code> at 512 bytes all carry doc comments citing the 64-byte <code>large_copy_struct</code> limit and say "borrow or <code>move</code>".</p>
+        <p><strong>Workaround:</strong> drop <code>@derive(Copy)</code> on large structs and borrow them (parameters borrow by default) or <code>move</code> at call sites. Keep small value types like <code>Landmark</code> (three <code>f32</code>s = 12 bytes) and <code>StrumTracker</code> as <code>Copy</code>; pass variable-length data as slices (<code>[u8]</code>, <code>[f32]</code>) or owned <code>Vec</code>s instead of large by-value structs. For FFI, prefer returning scalars or writing into caller-provided <code>mut dst: [u8]</code> buffers.</p>
+      </div>
+
+      <div class="gotcha">
+        <div class="gotcha-head">
+          <div class="gotcha-num">5</div>
+          <h3>Authority is per-edge: <code>allow_ffi</code>, <code>caps</code>, and workspace <code>grants</code></h3>
+          <span class="badge amber">capabilities</span>
+        </div>
+        <p><strong>What we hit:</strong> a workspace member's FFI is not automatically usable from a sibling package; capabilities don't flow through workspace membership; and transitive capability escalation fails without an explicit workspace grant. Each of these shows up as a manifest error, not a silent failure.</p>
+        <ul>
+          <li><strong>FFI needs a direct grant:</strong> <code>Dep { name: "fretcoach_mac_av", allow_ffi: true }</code>, even though <code>fretcoach_mac_av</code> is a workspace member. Transitive FFI dependencies like <code>ui.app</code> need their own <code>allow_ffi: true</code>, and native callbacks are named individually: <code>allow_callbacks: ["blood_ui_live_relayout_cb"]</code>.</li>
+          <li><strong>Caps are required on workspace members too:</strong> <code>fretcoach_app</code> declares <code>Dep { name: "fretcoach_dsp", caps: [.Fs] }</code> and <code>Dep { name: "fretcoach_coach", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }</code> — membership tells Blood where the source is, not what it can do.</li>
+          <li><strong>Transitive escalation lives in <code>workspace.blood</code>:</strong> <code>Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }</code>, plus <code>http → schedule</code> (<code>[.Clock]</code>), <code>http → tls</code> (<code>[.Fs]</code>), and <code>http → tls.io</code> (<code>[.Fs, .Net]</code>).</li>
+          <li><strong>Let the tool write the manifest:</strong> <code>blood pkg add</code> prints the exact <code>Dep</code> / <code>Grant</code> flags to paste, including <code>allow_ffi</code> and <code>allow_callbacks</code>.</li>
+        </ul>
+        <div class="details-row">
+          <button class="jump-btn" type="button" data-goto="manifests">See full copy-paste manifests →</button>
+        </div>
+      </div>
+
+      <div class="gotcha">
+        <div class="gotcha-head">
+          <div class="gotcha-num">6</div>
+          <h3>CoreAudio hands back <code>+1</code> <code>CFStringRef</code>s under Objective-C ARC</h3>
+          <span class="badge amber">Objective-C ARC</span>
+        </div>
+        <p><strong>What we hit:</strong> <code>AudioObjectGetPropertyData</code> returns a retained (<code>+1</code>) <code>CFStringRef</code> for device names and UIDs. Under ARC, mixing manual <code>CFRelease</code>, <code>CFBridgingRelease</code>, and <code>AudioQueueSetProperty</code>'s pointer-to-<code>CFStringRef</code> argument is easy to get wrong — and leaks are invisible until Instruments.</p>
+        <p><strong>Workaround:</strong> transfer ownership to ARC immediately with <code>NSString *name = CFBridgingRelease(cf_name);</code>. For <code>AudioQueueSetProperty(q, kAudioQueueProperty_CurrentDevice, &amp;uid, sizeof(uid))</code>, create a local <code>CFStringRef</code> with <code>CFStringCreateWithCString</code>, make the call, then <code>CFRelease</code> it inside the lock section. Keep the copy under the lock; apply outside if the call can block.</p>
+        <pre data-file="mac/mac_av.m · device selection (excerpt)"><code>CFStringRef cf_name = NULL;
+UInt32 size = (UInt32)sizeof(cf_name);
+if (AudioObjectGetPropertyData(dev, &amp;addr, 0, NULL, &amp;size, &amp;cf_name) != noErr || cf_name == NULL) {
+    return 0;
+}
+NSString *name = CFBridgingRelease(cf_name); // +1 CFStringRef -&gt; ARC-owned NSString
+const char *utf8 = name.UTF8String;
+
+// AudioQueueSetProperty takes the ADDRESS of a CFStringRef local:
+CFStringRef new_uid = CFStringCreateWithCString(kCFAllocatorDefault, g_preferred_in_uid, kCFStringEncodingUTF8);
+if (new_uid != NULL) {
+    AudioQueueSetProperty(q, kAudioQueueProperty_CurrentDevice, &amp;new_uid, sizeof(new_uid));
+    CFRelease(new_uid);
+}</code></pre>
+        <div class="details-row">
+          <span class="badge green">Fast check: <code>clang -std=c23 -fobjc-arc -Wall -Wextra -fsyntax-only -I pkg/mac_av/mac pkg/mac_av/mac/mac_av.m</code></span>
+          <span class="badge green">Clean with Apple Clang 21</span>
+        </div>
+      </div>
+
+      <div class="gotcha">
+        <div class="gotcha-head">
+          <div class="gotcha-num">7</div>
+          <h3>Never link a library that might not be installed</h3>
+          <span class="badge amber">optional native dep</span>
+        </div>
+        <p><strong>What we hit:</strong> ONNX Runtime may be absent on clean Macs and CI runners. Linking <code>libonnxruntime.dylib</code> in <code>package.blood</code> would break the build or launch everywhere it isn't installed.</p>
+        <p><strong>Workaround:</strong> leave it out of <code>frameworks</code>/<code>libs</code>; declare only the ABI prefix you call as plain C function-pointer structs; probe lazily with <code>dlopen</code> + <code>dlsym</code> for <code>OrtGetApiBase</code> under a lock; cache the result; return <code>0</code> / <code>""</code> when missing. On macOS no <code>libs: ["dl"]</code> is needed — <code>dlopen</code> lives in libSystem. Check <code>dlerror()</code> around <code>dlsym</code>, <code>dlclose</code> only on failure, and keep the handle open for the process lifetime once resolved.</p>
+        <pre data-file="pkg/mac_av/ort.blood · graceful fallback layer"><code>pub layer HandTracker.Runtime: HandTracker needs { MacAv } {
+    fn is_available() -&gt; bool { MacAv.ort_available() != 0 }
+
+    fn detect_hands(_rgba: [u8], _w: u32, _h: u32) -&gt; (HandPose, HandPose) {
+        if MacAv.ort_available() == 0 {
+            return (HandPose.absent(), HandPose.absent())
+        }
+        // ORT C API session hooks into the dlopen'd OrtApi once a model path is supplied.
+        (HandPose.absent(), HandPose.absent())
+    }
+}</code></pre>
+        <div class="details-row">
+          <button class="jump-btn" type="button" data-goto="shim">See the full dlopen probe →</button>
+        </div>
+      </div>
+
+      <div class="gotcha">
+        <div class="gotcha-head">
+          <div class="gotcha-num">8</div>
+          <h3>A raw executable isn't a trusted macOS app (TCC + <code>Info.plist</code>)</h3>
+          <span class="badge amber">packaging / TCC</span>
+        </div>
+        <p><strong>What we hit:</strong> <code>blood build</code> produces a raw Mach-O executable. On macOS, camera and microphone access require a bundled <code>Info.plist</code> with <code>NSCameraUsageDescription</code> / <code>NSMicrophoneUsageDescription</code> and a signed (even ad-hoc) <code>.app</code> bundle; otherwise TCC can silently deny access or crash the process on first use.</p>
+        <p><strong>Workaround today:</strong> wrap the built binary in a <code>.app</code> layout with usage strings and ad-hoc sign it for local runs. Authorization state is still inspectable from Blood at runtime through <code>AuthStatus</code> (<code>NotDetermined</code> / <code>Restricted</code> / <code>Denied</code> / <code>Authorized</code>), so the UI can explain what to fix. A first-class <code>blood bundle</code> helper is wishlist item 4 on the next tab.</p>
+        <div class="details-row">
+          <button class="jump-btn" type="button" data-goto="wishlist">Read the bundle wishlist item →</button>
+        </div>
+      </div>
+
+      <div class="gotcha">
+        <div class="gotcha-head">
+          <div class="gotcha-num">9</div>
+          <h3>Quick-fire dialect &amp; test-loop notes</h3>
+          <span class="badge neutral">small stuff</span>
+        </div>
+        <ul>
+          <li><strong><code>let</code> is already mutable:</strong> <code>let mut x = ...</code> is rejected at parse time (<code>let mut was removed</code>). Parameters still use <code>mut x: T</code> / <code>move x: T</code> at declarations and call sites.</li>
+          <li><strong>Fixed arrays use repeat syntax:</strong> <code>[Landmark.new(0.0, 0.0, 0.0); 21]</code>; struct fields can hold <code>[T; 21]</code> directly.</li>
+          <li><strong>Layers can hold state:</strong> <code>HandTracker.Mock</code> keeps a layer-local <code>std.sync.Atomic&lt;u64&gt;</code> frame counter, and each <code>provide { ... }</code> gives the layer fresh state — ideal for deterministic mocks.</li>
+          <li><strong>Stack mixed test layers in one <code>provide</code>:</strong> hardware layers, <code>sql.sqlite.Memory</code>, <code>http.Client.Stub(move cfg)</code>, <code>http.Call.FromClient</code>, and <code>LocalCoach.LmStudio</code> compose in a single root.</li>
+          <li><strong>UI niceties:</strong> <code>ui.Color.srgb(r, g, b, a)</code> builds sRGB from 0–255 components; <code>v.spacer("id", ui.Sizing.Fixed(460.0), 1.0)</code> makes placeholder spacing explicit.</li>
+          <li><strong>Isolate native experiments:</strong> <code>blood --db /path/to/store test pkg/mac_av</code> and <code>blood --db /path/to/store check pkg/mac_av</code> keep shim work out of the main cache.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 5 · CAPABILITY & MANIFEST PATTERNS                            -->
+    <!-- ================================================================ -->
+    <section id="tab-manifests" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-manifests" hidden>
+      <div class="section-hero">
+        <h2>Every capability &amp; FFI pattern we used, ready to copy</h2>
+        <p>
+          The authority map is three files: each package's <code>package.blood</code> declares its own edges and capabilities; <code>workspace.blood</code> declares the allowed transitive escalations; <code>pkg/mac_av/package.blood</code> declares the C / Objective-C link. Here are the exact files as built.
+        </p>
+      </div>
+
+      <h3 style="font-size: 18px; letter-spacing: -0.015em; margin: 0 0 4px;">Which knob goes where</h3>
+      <p style="margin: 0 0 12px; color: var(--text-muted); font-size: 14px;">If the compiler is asking for a flag, find the symptom in the left column.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Symptom / goal</th><th>Declaration to write</th><th>File</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>Call C / Objective-C functions from Blood</td>
+              <td><code>ffi: Ffi { symbols: ["mac_av_*"], macos: Link { c_sources, include_dirs, c_flags, frameworks } }</code></td>
+              <td><code>pkg/mac_av/package.blood</code></td>
+            </tr>
+            <tr>
+              <td>Consumer uses an FFI package (even a workspace member)</td>
+              <td><code>Dep { name: "fretcoach_mac_av", allow_ffi: true }</code></td>
+              <td>consumer <code>package.blood</code></td>
+            </tr>
+            <tr>
+              <td>Consumer uses a Blood package that itself uses FFI (e.g. <code>ui.app</code>)</td>
+              <td><code>Dep { name: "ui.app", source: .Blood, allow_ffi: true }</code></td>
+              <td>consumer <code>package.blood</code></td>
+            </tr>
+            <tr>
+              <td>Native code calls a Blood callback</td>
+              <td><code>allow_callbacks: ["blood_ui_live_relayout_cb"]</code> on the <code>Dep</code></td>
+              <td>consumer <code>package.blood</code></td>
+            </tr>
+            <tr>
+              <td>A workspace member needs capabilities from a sibling</td>
+              <td><code>Dep { name: "fretcoach_dsp", caps: [.Fs] }</code> · <code>Dep { name: "fretcoach_coach", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }</code></td>
+              <td>consumer <code>package.blood</code></td>
+            </tr>
+            <tr>
+              <td><code>sql.sqlite</code> escalates through <code>bsqlite</code></td>
+              <td><code>Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }</code></td>
+              <td><code>workspace.blood</code></td>
+            </tr>
+            <tr>
+              <td><code>http</code> escalates through <code>schedule</code> / <code>tls</code> / <code>tls.io</code></td>
+              <td><code>Grant { via: ["http", "schedule"], caps: [.Clock] }</code> · <code>Grant { via: ["http", "tls"], caps: [.Fs] }</code> · <code>Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }</code></td>
+              <td><code>workspace.blood</code></td>
+            </tr>
+            <tr>
+              <td>A package uses its own filesystem / clock / network capability</td>
+              <td><code>caps: [.Fs]</code>, <code>test_caps: [.Fs]</code>, and <code>Dep { ..., caps: [...] }</code> on the edge</td>
+              <td>package <code>package.blood</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>A · <code>workspace.blood</code> — the workspace authority map</h3>
+          <p>Grants allow capability escalation <em>through</em> a dependency edge. Without them, a library's transitive needs are not ambiently inherited. Consumers still declare the capabilities on their own <code>Dep</code> lines.</p>
+          <pre data-file="workspace.blood"><code>Workspace {
+    members: ["pkg/music", "pkg/dsp", "pkg/coach", "pkg/mac_av", "pkg/app"]
+    grants: [
+        Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "tls"], caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
+}</code></pre>
+        </div>
+
+        <div class="card">
+          <h3>B · <code>pkg/mac_av/package.blood</code> — FFI + Objective-C ARC link</h3>
+          <p>The only non-Blood build rule. <code>symbols: ["mac_av_*"]</code> is a wildcard prefix; <code>-std=c23 -fobjc-arc</code> compiles the <code>.m</code> with the same Clang Blood uses for C; <code>frameworks</code> are linked by name. No ONNX Runtime here.</p>
+          <pre data-file="pkg/mac_av/package.blood"><code>Package {
+    name: "fretcoach_mac_av"
+    caps: []
+    test_caps: []
+    ffi: Ffi {
+        symbols: ["mac_av_*"]
+        macos: Link {
+            c_sources: ["mac/mac_av.m"]
+            include_dirs: ["mac"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: [
+                "Foundation", "AVFoundation", "CoreMedia", "CoreVideo",
+                "AudioToolbox", "CoreAudio"
+            ]
+        }
+    }
+}</code></pre>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="card">
+        <h3>C · <code>pkg/app/package.blood</code> — consumer manifest with FFI, callbacks, and caps</h3>
+        <p>One line per dependency edge. Notice the three different kinds of authority:</p>
+        <ul>
+          <li><strong>FFI authority:</strong> <code>allow_ffi: true</code> on <code>fretcoach_mac_av</code> (workspace member), <code>ui</code>, and <code>ui.app</code> (transitive). A native callback symbol is named on <code>ui</code> via <code>allow_callbacks</code>.</li>
+          <li><strong>Capabilities on workspace members:</strong> <code>fretcoach_dsp</code> needs <code>caps: [.Fs]</code>; <code>fretcoach_coach</code> needs <code>[.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]</code>.</li>
+          <li><strong>Capabilities on Blood packages:</strong> <code>audio</code> needs <code>[.Fs]</code>; <code>http</code> needs <code>[.Clock, .Fs, .Net, .Process, .Random, .Scheduler]</code>; <code>fretcoach_music</code> needs nothing.</li>
+        </ul>
+        <pre data-file="pkg/app/package.blood"><code>Package {
+    name: "fretcoach_app"
+    entry: "fretcoach.app.main"
+    deps: [
+        Dep { name: "fretcoach_music" }
+        Dep { name: "fretcoach_dsp", caps: [.Fs] }
+        Dep { name: "fretcoach_coach", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "fretcoach_mac_av", allow_ffi: true }
+        Dep { name: "audio", source: .Blood, caps: [.Fs] }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}</code></pre>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>D · Workspace members still declare capabilities and caps</h3>
+          <p><code>fretcoach_dsp</code> uses the filesystem, so its own manifest says so (<code>caps</code>, <code>test_caps</code>) and its dependency edge grants <code>audio</code> the same capability. <code>fretcoach_music</code> needs nothing.</p>
+          <pre data-file="pkg/dsp/package.blood"><code>Package {
+    name: "fretcoach_dsp"
+    caps: [.Fs]
+    test_caps: [.Fs]
+    deps: [
+        Dep { name: "fretcoach_music" }
+        Dep { name: "audio", source: .Blood, caps: [.Fs] }
+    ]
+}</code></pre>
+          <p style="margin-top: 12px;"><code>pkg/music</code> stays at zero capabilities:</p>
+          <pre data-file="pkg/music/package.blood"><code>Package {
+    name: "fretcoach_music"
+    caps: []
+    test_caps: []
+}</code></pre>
+        </div>
+
+        <div class="card">
+          <h3>E · <code>pkg/coach/package.blood</code> — SQL, image, and HTTP edges</h3>
+          <p>Each capability is listed on the edge that needs it. <code>image</code> carries no capability. The transitive needs of <code>sql.sqlite</code> and <code>http</code> are granted in <code>workspace.blood</code> (recipe A).</p>
+          <pre data-file="pkg/coach/package.blood"><code>Package {
+    name: "fretcoach_coach"
+    deps: [
+        Dep { name: "fretcoach_music" }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}</code></pre>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="card">
+        <h3>F · Wrap the C ABI in Blood <code>service</code> + swappable <code>layer</code> plugs</h3>
+        <p>The domain never touches <code>MacAv</code> directly. A <code>service</code> declares the capability; the <code>Live</code> layer forwards to <code>MacAv</code>; deterministic layers implement the same interface with zero hardware.</p>
+        <pre data-file="pkg/mac_av/lib.blood · service, Live layer, SyntheticA2 test layer"><code>pub service GuitarInput {
+    fn start(sample_rate: u32) -&gt; i32
+    fn stop() -&gt; ()
+    fn read(mut dst: [f32]) -&gt; u64
+    fn auth_status() -&gt; AuthStatus
+    fn device_count() -&gt; u32
+    fn device_name(index: u32) -&gt; str
+    fn select_device(index: u32) -&gt; i32
+}
+
+pub layer GuitarInput.Live: GuitarInput needs { MacAv } {
+    fn start(sample_rate: u32) -&gt; i32 { MacAv.audio_in_start(sample_rate) }
+    fn stop() -&gt; () { MacAv.audio_in_stop() }
+    fn read(mut dst: [f32]) -&gt; u64 { MacAv.audio_in_read(mut dst) }
+    fn auth_status() -&gt; AuthStatus { auth_from_code(MacAv.mic_auth_status()) }
+    fn device_count() -&gt; u32 { MacAv.audio_in_device_count() }
+    fn device_name(index: u32) -&gt; str { read_device_name(index) }
+    fn select_device(index: u32) -&gt; i32 { MacAv.audio_in_select_device(index) }
+}
+
+pub layer GuitarInput.SyntheticA2: GuitarInput {
+    fn start(_sample_rate: u32) -&gt; i32 { 0 }
+    fn stop() -&gt; () {}
+    fn read(mut dst: [f32]) -&gt; u64 {
+        let freq: f64 = 110.0
+        let sr: f64 = 48000.0
+        for i in 0..dst.len() {
+            let phase = std.f64.TAU * freq * i.to_f64() / sr
+            dst[i] = (0.5 * std.f64.sin(phase)).to_f32()
+        }
+        dst.len()
+    }
+    fn auth_status() -&gt; AuthStatus { .Authorized }
+    fn device_count() -&gt; u32 { 2 }
+    fn device_name(index: u32) -&gt; str {
+        match index {
+            0 =&gt; "Synthetic A2 (Open String)",
+            1 =&gt; "Synthetic USB Guitar Interface",
+            _ =&gt; "",
+        }
+    }
+    fn select_device(index: u32) -&gt; i32 { if index &lt; 2 { 0 } else { -1 } }
+}</code></pre>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>G · Optional native libraries: manifest rule</h3>
+          <ul>
+            <li><strong>Do not</strong> add the optional library to <code>frameworks</code> or <code>libs</code>, and do not link it.</li>
+            <li>On macOS <strong>no <code>libs: ["dl"]</code></strong> is required — <code>dlopen</code> / <code>dlsym</code> / <code>dlclose</code> live in libSystem; just <code>#import &lt;dlfcn.h&gt;</code> in the <code>.m</code>.</li>
+            <li>Keep the wildcard <code>symbols: ["mac_av_*"]</code>; the optional probe functions (<code>mac_av_ort_available</code>, <code>mac_av_ort_version</code>) are covered automatically.</li>
+            <li>Expose availability as <code>is_available()</code> on a Blood service and ship a fallback layer (<code>HandTracker.Runtime</code> returns absent hands; <code>HandTracker.Mock</code> drives tests).</li>
+          </ul>
+          <pre data-file="pkg/mac_av/ort.blood · optional layer fallback"><code>pub layer HandTracker.Runtime: HandTracker needs { MacAv } {
+    fn is_available() -&gt; bool { MacAv.ort_available() != 0 }
+
+    fn detect_hands(_rgba: [u8], _w: u32, _h: u32) -&gt; (HandPose, HandPose) {
+        if MacAv.ort_available() == 0 {
+            return (HandPose.absent(), HandPose.absent())
+        }
+        // ORT C API session hooks into the dlopen'd OrtApi once a model path is supplied.
+        (HandPose.absent(), HandPose.absent())
+    }
+}</code></pre>
+        </div>
+
+        <div class="card">
+          <h3>H · Checklist: adding a new FFI function or capability edge</h3>
+          <ol class="checklist">
+            <li><strong>Add the C entry point</strong> in <code>mac/mac_av.h</code> + <code>mac/mac_av.m</code>. The <code>mac_av_*</code> prefix is already authorized by the wildcard.</li>
+            <li><strong>Declare it in <code>extern service MacAv</code></strong> using slices and integers only: <code>mut dst: [u8] -&gt; u64</code>, <code>src: [f32] -&gt; u64</code>. No raw pointers.</li>
+            <li><strong>Wrap it in a Blood <code>service</code></strong> with a <code>Live</code> layer <code>needs { MacAv }</code> and at least one deterministic test layer.</li>
+            <li><strong>Update the consumer manifest:</strong> <code>Dep { name: "fretcoach_mac_av", allow_ffi: true }</code>; add <code>allow_ffi: true</code> for any extra FFI-bearing dep; name callbacks in <code>allow_callbacks</code>.</li>
+            <li><strong>Add <code>caps: [...]</code> on every edge that needs capabilities</strong> — including workspace members (<code>fretcoach_dsp</code>, <code>fretcoach_coach</code>) and Blood packages (<code>audio</code>, <code>sql.sqlite</code>, <code>http</code>).</li>
+            <li><strong>If capability escalates through a library's own dependency</strong>, add <code>Grant { via: [...], caps: [...] }</code> to <code>workspace.blood</code>.</li>
+            <li><strong>Verify cheaply:</strong> <code>clang -std=c23 -fobjc-arc -Wall -Wextra -fsyntax-only -I pkg/mac_av/mac pkg/mac_av/mac/mac_av.m</code>, then <code>blood test</code> with a dedicated <code>--db</code> store. Use <code>blood pkg add</code> to confirm field names.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 6 · WISHLIST FOR BLOOD 1.0                                    -->
+    <!-- ================================================================ -->
+    <section id="tab-wishlist" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-wishlist" hidden>
+      <div class="section-hero">
+        <h2>Five asks that would turn today's shim into standard library</h2>
+        <p>
+          Prioritized by how much native media-app code each one removes. Everything here comes straight from what we had to hand-write in <code>pkg/mac_av</code> or work around in <code>pkg/coach</code> and <code>pkg/app</code>.
+        </p>
+      </div>
+
+      <div class="wish">
+        <div class="wish-head">
+          <span class="prio p0">P0</span>
+          <h3>1 · Live audio device I/O in <code>pkg/audio</code></h3>
+          <span class="badge neutral">CoreAudio · ALSA · WASAPI</span>
+        </div>
+        <div class="wish-grid">
+          <div class="wish-cell">
+            <h4>What hurts today</h4>
+            <p><code>GuitarInput.Live</code> / <code>GuitarOutput.Live</code> own an <code>AudioQueue</code> shim: enumerate input devices, resolve and apply a device UID, run 3-buffer callbacks into 65,536-float SPSC rings, map permission status, handle start/stop/restart. Every Blood tuner, synth, or DAW re-implements the same code.</p>
+          </div>
+          <div class="wish-cell">
+            <h4>What Blood could ship</h4>
+            <p>A built-in <code>pkg/audio.device</code> service (CoreAudio / ALSA / WASAPI): <code>list_inputs()</code>, <code>select_input()</code>, <code>open_input/output(sample_rate, channels)</code>, a float32 callback or ring handle, and permission status.</p>
+          </div>
+          <div class="wish-cell">
+            <h4>Why it compounds</h4>
+            <p><code>pkg/audio</code>'s offline DSP is already excellent — <code>YinDetector</code>, <code>PluckVoice</code>, vocoder, WAV. Live device I/O is the missing half that makes it a complete audio story.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="wish">
+        <div class="wish-head">
+          <span class="prio p0">P0</span>
+          <h3>2 · Zero-copy video surfaces + a first-class camera service</h3>
+          <span class="badge neutral">pkg/ui · AVFoundation / VideoToolbox</span>
+        </div>
+        <div class="wish-grid">
+          <div class="wish-cell">
+            <h4>What hurts today</h4>
+            <p>Our webcam delegate copies BGRA→RGBA on a CPU queue, Blood copies into a reusable <code>Vec&lt;u8&gt;</code>, then <code>Window.replace_image</code> uploads a new CPU frame every 33 ms. Two CPU copies per frame, plus a lot of AVFoundation / CoreVideo / CoreMedia boilerplate.</p>
+          </div>
+          <div class="wish-cell">
+            <h4>What Blood could ship</h4>
+            <p>A first-class <code>ui.VideoSurface</code> (texture-backed, mailbox-updated) that imports a <code>CVPixelBuffer</code> / <code>IOSurface</code> directly into Metal, plus a small cross-platform camera service: permissions, device picker, preferred built-in camera, latest-frame sequence number.</p>
+          </div>
+          <div class="wish-cell">
+            <h4>Why it compounds</h4>
+            <p>1080p60 previews, hand-landmark overlays, and recording become essentially free — and media apps stop carrying their own AVFoundation delegates. (<code>replace_image</code> is already good for 640×480; this removes the CPU copy and makes high-resolution previews natural.)</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="wish">
+        <div class="wish-head">
+          <span class="prio p1">P1</span>
+          <h3>3 · <code>pkg/image</code> raw RGBA constructor + direct 4:2:0 JPEG</h3>
+          <span class="badge neutral">pkg/image</span>
+        </div>
+        <div class="wish-grid">
+          <div class="wish-cell">
+            <h4>What hurts today</h4>
+            <p>To JPEG-encode an RGBA8 webcam crop we build an in-memory PPM P6 raster (header + RGB bytes), call <code>image.decode</code>, then <code>image.jpeg_encode_420</code> — because <code>image.Image</code> is opaque to application code and there is no raw-RGBA constructor.</p>
+          </div>
+          <div class="wish-cell">
+            <h4>What Blood could ship</h4>
+            <p><code>image.from_rgba(w, h, rgba)</code> (validated against <code>MAX_RASTER_PIXELS</code>) and/or <code>image.jpeg_encode_420_rgba(rgba, w, h, quality)</code>. Also list the supported <code>Image</code> constructors in the <code>pkg/image</code> README next to decode/encode.</p>
+          </div>
+          <div class="wish-cell">
+            <h4>Why it compounds</h4>
+            <p>Every camera snapshot, VLM hand-crop, and screenshot-to-model path saves an encode + decode round-trip and ~40 lines of boilerplate. It also makes the existing pure-Blood JPEG encoder pleasant to reach for.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="wish">
+        <div class="wish-head">
+          <span class="prio p1">P1</span>
+          <h3>4 · macOS <code>.app</code> bundle, <code>Info.plist</code> usage strings, and ad-hoc signing</h3>
+          <span class="badge neutral">blood bundle</span>
+        </div>
+        <div class="wish-grid">
+          <div class="wish-cell">
+            <h4>What hurts today</h4>
+            <p><code>blood build</code> emits a raw executable. Camera and microphone on macOS need a bundle with <code>NSCameraUsageDescription</code> / <code>NSMicrophoneUsageDescription</code>, an <code>LSMinimumSystemVersion</code>, and at least an ad-hoc signature — otherwise TCC can silently deny or crash on first use.</p>
+          </div>
+          <div class="wish-cell">
+            <h4>What Blood could ship</h4>
+            <p><code>blood bundle</code> or <code>Package { macos_bundle: ... }</code>: emit <code>Blister Coach.app/Contents/{MacOS,Info.plist,Resources}</code>, accept usage-string fields, set version/minimum OS, ad-hoc sign with <code>codesign</code>, and document how to reset TCC grants for local development.</p>
+          </div>
+          <div class="wish-cell">
+            <h4>Why it compounds</h4>
+            <p>Every native Mac Blood GUI or media app hits this. A one-command bundle step removes the most confusing first-run failure for new Blood desktop developers.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="wish">
+        <div class="wish-head">
+          <span class="prio p2">P2</span>
+          <h3>5 · <code>std.ffi.DynLib</code> + optional-library &amp; ONNX cookbook</h3>
+          <span class="badge neutral">std.ffi · ML</span>
+        </div>
+        <div class="wish-grid">
+          <div class="wish-cell">
+            <h4>What hurts today</h4>
+            <p>Our optional <code>libonnxruntime.dylib</code> probe is hand-written C: three <code>dlopen</code> candidates under <code>os_unfair_lock</code>, <code>dlsym("OrtGetApiBase")</code> with <code>dlerror()</code> checks, a 2-function ABI prefix, and a version buffer. The session/tensor calls still have to be hand-marshalled once a model path is supplied.</p>
+          </div>
+          <div class="wish-cell">
+            <h4>What Blood could ship</h4>
+            <p>A small safe <code>std.ffi.DynLib</code> (<code>open</code>, <code>sym</code>, typed <code>call</code>, <code>close</code>); documented manifest guidance for optional deps (never link, probe lazily, expose <code>is_available()</code> + fallback layer); and an ONNX Runtime / MediaPipe hand-landmark cookbook covering session options, input tensors, <code>Run</code>, and output extraction.</p>
+          </div>
+          <div class="wish-cell">
+            <h4>Why it compounds</h4>
+            <p>Local ML models become an ordinary, safe Blood dependency without vendoring heavy C headers or breaking builds on machines that lack the runtime — exactly the graceful-absence pattern <code>HandTracker.Runtime</code> already follows.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="card">
+        <h3>Bonus small asks (mostly docs)</h3>
+        <ul>
+          <li><strong><code>YinDetector.span()</code>:</strong> put the "<code>x.len() &gt;= span()</code>, not <code>window</code>" requirement in the docstring example or package README so the 1024-sample trap is impossible to hit.</li>
+          <li><strong>One-page capability matrix:</strong> <code>Dep { caps }</code> vs. <code>allow_ffi</code> vs. <code>allow_callbacks</code> vs. workspace <code>Grant { via }</code> — with the note that workspace members are not ambiently capable or FFI-accessible.</li>
+          <li><strong><code>large_copy_struct</code> in the style guide:</strong> state the 64-byte threshold and the "drop <code>Copy</code>, borrow or <code>move</code>" remedy up front.</li>
+          <li><strong><code>image.Image</code> construction examples:</strong> show what application code can actually do (decode from bytes / PPM) and note that fields are private to the stdlib.</li>
+          <li><strong><code>blood pkg add</code> mention:</strong> call out in the workspace/capability docs that it prints the exact manifest flags to paste.</li>
+        </ul>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="callout blood">
+        <div class="callout-icon">🩸</div>
+        <div class="callout-body">
+          <h4>Field notes from Blister Coach (<code>Santiago868/blister-coach</code>)</h4>
+          <p>
+            Built and verified on <strong>Blood v0.0.19</strong> (<code>#54f5e63e</code>, store vintage <code>#c0ae8ad1</code>) with Apple Clang 21 on Apple Silicon. Wave-1 checkpoint: <strong>5 packages · 52 passing tests · 3.4 MB native <code>arm64</code> binary · zero <code>std.Unsafe</code> in the shim · zero compile-time ONNX Runtime dependency</strong>. Companion Markdown edition: <code>docs/blood-shim-notes.md</code>.
+          </p>
+          <p>
+            Share it, fork the shim, and tell us what we missed — these notes are our thank-you to a language that let a live webcam + CoreAudio + guitar-synth desktop app ship in pure Blood with only a 1,414-line hardware border.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span>Blister Coach — Blood macOS Live Media Shim Field Notes · Blood v0.0.19 · Wave-1 checkpoint</span>
+      <span>Standalone offline document · no external scripts, fonts, or stylesheets</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ---------------- Tabs ----------------
+      var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));
+      var tabPanels = Array.prototype.slice.call(document.querySelectorAll('.tab-panel'));
+      var validTabs = {};
+      tabPanels.forEach(function (panel) {
+        if (panel.id && panel.id.indexOf('tab-') === 0) {
+          validTabs[panel.id.slice(4)] = panel;
+        }
+      });
+
+      function activateTab(id, silent) {
+        if (!validTabs[id]) return false;
+        tabButtons.forEach(function (btn) {
+          var on = btn.getAttribute('data-tab') === id;
+          btn.classList.toggle('active', on);
+          btn.setAttribute('aria-selected', on ? 'true' : 'false');
+          btn.setAttribute('tabindex', on ? '0' : '-1');
+        });
+        tabPanels.forEach(function (panel) {
+          var on = panel.id === 'tab-' + id;
+          panel.classList.toggle('active', on);
+          if (on) {
+            panel.removeAttribute('hidden');
+          } else {
+            panel.setAttribute('hidden', '');
+          }
+        });
+        if (!silent) {
+          try {
+            window.history.replaceState(null, '', '#' + id);
+          } catch (err) {
+            // file:// in some browsers can refuse replaceState; tabs still work.
+          }
+        }
+        return true;
+      }
+
+      tabButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activateTab(btn.getAttribute('data-tab'), false);
+          try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) { window.scrollTo(0, 0); }
+        });
+        btn.addEventListener('keydown', function (ev) {
+          var idx = tabButtons.indexOf(btn);
+          var next = -1;
+          if (ev.key === 'ArrowRight') next = (idx + 1) % tabButtons.length;
+          else if (ev.key === 'ArrowLeft') next = (idx - 1 + tabButtons.length) % tabButtons.length;
+          else if (ev.key === 'Home') next = 0;
+          else if (ev.key === 'End') next = tabButtons.length - 1;
+          if (next >= 0) {
+            ev.preventDefault();
+            tabButtons[next].focus();
+            activateTab(tabButtons[next].getAttribute('data-tab'), false);
+          }
+        });
+      });
+
+      // In-page jump buttons
+      Array.prototype.forEach.call(document.querySelectorAll('[data-goto]'), function (btn) {
+        btn.addEventListener('click', function () {
+          var target = btn.getAttribute('data-goto');
+          if (activateTab(target, false)) {
+            try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) { window.scrollTo(0, 0); }
+          }
+        });
+      });
+
+      // Initial tab: hash if valid, else the active button / first panel
+      var initial = (window.location.hash || '').replace(/^#/, '');
+      if (!validTabs[initial]) {
+        var activeBtn = tabButtons.filter(function (b) { return b.classList.contains('active'); })[0];
+        initial = activeBtn ? activeBtn.getAttribute('data-tab') : (tabButtons[0] ? tabButtons[0].getAttribute('data-tab') : '');
+      }
+      if (initial) activateTab(initial, true);
+
+      window.addEventListener('hashchange', function () {
+        var id = (window.location.hash || '').replace(/^#/, '');
+        if (validTabs[id]) activateTab(id, true);
+      });
+
+      // ---------------- Light / dark theme ----------------
+      var themeBtn = document.getElementById('themeToggle');
+      var root = document.documentElement;
+
+      function applyTheme(theme) {
+        root.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
+        if (themeBtn) {
+          themeBtn.textContent = theme === 'dark' ? '☀️ Light' : '🌙 Dark';
+          themeBtn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
+        }
+      }
+      function readStoredTheme() {
+        try { return window.localStorage.getItem('bc-notes-theme'); } catch (err) { return null; }
+      }
+      function storeTheme(theme) {
+        try { window.localStorage.setItem('bc-notes-theme', theme); } catch (err) {}
+      }
+
+      var prefersDark = false;
+      try {
+        prefersDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      } catch (err) { prefersDark = false; }
+
+      var savedTheme = readStoredTheme();
+      applyTheme(savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : (prefersDark ? 'dark' : 'light'));
+
+      if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+          var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          applyTheme(next);
+          storeTheme(next);
+        });
+      }
+
+      // ---------------- Copy buttons for every code block ----------------
+      function legacyCopy(text) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        var ok = false;
+        try {
+          ta.select();
+          ok = document.execCommand('copy');
+        } catch (err) {
+          ok = false;
+        }
+        document.body.removeChild(ta);
+        return ok;
+      }
+
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text).then(
+            function () { return true; },
+            function () { return legacyCopy(text); }
+          );
+        }
+        return Promise.resolve(legacyCopy(text));
+      }
+
+      Array.prototype.forEach.call(document.querySelectorAll('pre'), function (pre) {
+        if (pre.parentElement && pre.parentElement.classList.contains('code-shell')) return;
+        var label = pre.getAttribute('data-file') || 'Snippet';
+        var shell = document.createElement('div');
+        shell.className = 'code-shell';
+
+        var bar = document.createElement('div');
+        bar.className = 'code-bar';
+        var lab = document.createElement('span');
+        lab.className = 'code-label';
+        lab.textContent = label;
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'copy-btn';
+        btn.textContent = 'Copy';
+        btn.setAttribute('aria-label', 'Copy ' + label);
+        bar.appendChild(lab);
+        bar.appendChild(btn);
+
+        pre.parentNode.insertBefore(shell, pre);
+        shell.appendChild(bar);
+        shell.appendChild(pre);
+
+        var resetTimer = null;
+        btn.addEventListener('click', function () {
+          var source = pre.querySelector('code') || pre;
+          var code = source.textContent.replace(/\n+$/, '');
+          copyText(code).then(function (ok) {
+            btn.textContent = ok ? 'Copied ✓' : 'Select & copy';
+            btn.classList.toggle('copied', !!ok);
+            if (resetTimer) window.clearTimeout(resetTimer);
+            resetTimer = window.setTimeout(function () {
+              btn.textContent = 'Copy';
+              btn.classList.remove('copied');
+            }, 1800);
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

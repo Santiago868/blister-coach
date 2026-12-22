@@ -1,0 +1,15 @@
+# Blood compiler store & fetched packages
+.blood/
+*.o
+*.dylib
+*.a
+/blister-coach
+
+# macOS
+.DS_Store
+
+# Local user recordings / DBs
+*.db
+*.db-wal
+*.db-shm
+*.wav

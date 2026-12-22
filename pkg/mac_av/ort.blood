@@ -1,0 +1,353 @@
+namespace fretcoach.mac_av
+
+/// One normalized hand landmark (MediaPipe ordering: wrist(0), thumb(1..4),
+/// index(5..8), middle(9..12), ring(13..16), pinky(17..20)).
+/// Coordinates are image-relative (`x`, `y` in 0..1, `z` relative depth).
+@derive(Copy, Show)
+pub struct Landmark {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+pub fn Landmark.new(x: f32, y: f32, z: f32) -> Landmark {
+    Landmark { x: x, y: y, z: z }
+}
+
+/// One detected hand with 21 landmarks. `is_right` is from the performer's perspective.
+/// When `present` is false, all landmarks are zero.
+@derive(Copy, Show)
+pub struct HandPose {
+    pub present: bool
+    pub confidence: f32
+    pub is_right: bool
+    pub landmarks: [Landmark; 21]
+}
+
+pub fn HandPose.absent() -> HandPose {
+    HandPose {
+        present: false,
+        confidence: 0.0,
+        is_right: false,
+        landmarks: [Landmark.new(0.0, 0.0, 0.0); 21],
+    }
+}
+
+/// Wrist landmark accessor (safe even for an absent hand).
+pub fn HandPose.wrist(p: HandPose) -> Landmark {
+    p.landmarks[0]
+}
+
+/// Direction of a detected strum across the strings (image `y` grows downward,
+/// so a downstroke has positive wrist `y` velocity and an upstroke negative).
+@derive(Copy, Eq, Show)
+pub enum StrumDirection {
+    None
+    Down
+    Up
+}
+
+/// Projects wrist landmark 0 velocity onto the axis perpendicular to the strings
+/// (vertical image axis), smooths it with an EMA, and fires once per crossing using
+/// a Schmitt trigger (enter/release hysteresis) plus a refractory cooldown.
+/// This prevents double-triggering during one continuous strum sweep and rejects
+/// tiny hand-tracking jitter around zero velocity.
+@derive(Copy, Show)
+pub struct StrumTracker {
+    pub prev_y: f32
+    pub has_prev: bool
+    pub ema_vy: f32
+    pub armed: bool
+    pub last: StrumDirection
+    pub cooldown_s: f32
+    pub cooldown_duration: f32
+    pub enter_threshold: f32
+    pub release_threshold: f32
+    pub alpha: f32
+}
+
+pub fn StrumTracker.new() -> StrumTracker {
+    StrumTracker {
+        prev_y: 0.0,
+        has_prev: false,
+        ema_vy: 0.0,
+        armed: true,
+        last: .None,
+        cooldown_s: 0.0,
+        cooldown_duration: 0.08,
+        enter_threshold: 1.2,
+        release_threshold: 0.30,
+        alpha: 0.5,
+    }
+}
+
+pub fn StrumTracker.reset(mut t: StrumTracker) -> () {
+    t.prev_y = 0.0
+    t.has_prev = false
+    t.ema_vy = 0.0
+    t.armed = true
+    t.last = .None
+    t.cooldown_s = 0.0
+}
+
+/// Call when the strumming hand leaves the frame so the next sighting does not
+/// produce a large phantom velocity spike.
+pub fn StrumTracker.lost(mut t: StrumTracker) -> () {
+    t.has_prev = false
+    t.ema_vy = 0.0
+}
+
+/// Feed a wrist landmark and the elapsed time in seconds; returns the strum event
+/// (at most one per crossing, gated by hysteresis + cooldown).
+pub fn StrumTracker.update(mut t: StrumTracker, wrist: Landmark, dt_s: f32) -> StrumDirection {
+    if dt_s <= 0.0 || !std.f32.is_finite(dt_s) {
+        return .None
+    }
+    if !t.has_prev {
+        t.prev_y = wrist.y
+        t.has_prev = true
+        t.ema_vy = 0.0
+        return .None
+    }
+    let raw_vy: f32 = (wrist.y - t.prev_y) / dt_s
+    t.prev_y = wrist.y
+    t.ema_vy = t.alpha * raw_vy + (1.0 - t.alpha) * t.ema_vy
+
+    if t.cooldown_s > 0.0 {
+        t.cooldown_s -= dt_s
+        if t.cooldown_s < 0.0 {
+            t.cooldown_s = 0.0
+        }
+    }
+
+    // Schmitt trigger release: once the signal leaves the latched half-space
+    // (settles near zero or reverses direction), re-arm for the next crossing.
+    if !t.armed {
+        let released: bool = match t.last {
+            .Down => t.ema_vy < t.release_threshold,
+            .Up => t.ema_vy > -t.release_threshold,
+            .None => true,
+        }
+        if released {
+            t.armed = true
+        }
+    }
+
+    if t.armed && t.cooldown_s <= 0.0 {
+        if t.ema_vy > t.enter_threshold {
+            t.armed = false
+            t.last = .Down
+            t.cooldown_s = t.cooldown_duration
+            return .Down
+        }
+        if t.ema_vy < -t.enter_threshold {
+            t.armed = false
+            t.last = .Up
+            t.cooldown_s = t.cooldown_duration
+            return .Up
+        }
+    }
+    .None
+}
+
+/// Convenience wrapper: ignores frames where the hand is absent (and resets tracking).
+pub fn StrumTracker.update_pose(mut t: StrumTracker, pose: HandPose, dt_s: f32) -> StrumDirection {
+    if !pose.present {
+        t.lost()
+        return .None
+    }
+    t.update(pose.landmarks[0], dt_s)
+}
+
+/// Wet-lab / inference backend returning `(left_hand, right_hand)` for an RGBA8 frame.
+pub service HandTracker {
+    fn is_available() -> bool
+    fn detect_hands(rgba: [u8], w: u32, h: u32) -> (HandPose, HandPose)
+}
+
+/// Deterministic synthetic hand tracker for hardware-free tests and UI development:
+/// a fretting left hand shaped near a chord plus a strumming right wrist that sweeps
+/// downward and resets each cycle, so `StrumTracker` sees alternating Down/Up strokes.
+pub layer HandTracker.Mock: HandTracker {
+    let calls: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0u64)
+
+    fn is_available() -> bool { true }
+
+    fn detect_hands(_rgba: [u8], _w: u32, _h: u32) -> (HandPose, HandPose) {
+        let frame = calls.fetch_add(1u64, .Relaxed)
+        let phase: u32 = (frame % 12).to_u32()
+        let strum_y: f32 = 0.35 + phase.to_f32() * 0.045
+        (mock_fretting_hand(), mock_strumming_hand(strum_y))
+    }
+}
+
+/// Runtime ONNX Runtime hand-tracker layer.
+/// Consults the graceful `dlopen` probe in `MacAv`; if `libonnxruntime.dylib` is not
+/// installed (or no `.onnx` model is loaded yet), `is_available()` reports false and
+/// `detect_hands` returns two absent hands instead of failing or trapping.
+pub layer HandTracker.Runtime: HandTracker needs { MacAv } {
+    fn is_available() -> bool { MacAv.ort_available() != 0 }
+
+    fn detect_hands(_rgba: [u8], _w: u32, _h: u32) -> (HandPose, HandPose) {
+        if MacAv.ort_available() == 0 {
+            return (HandPose.absent(), HandPose.absent())
+        }
+        // ORT C API session hooks into the dlopen'd OrtApi once a model path is supplied.
+        (HandPose.absent(), HandPose.absent())
+    }
+}
+
+/// Returns the resolved ONNX Runtime version string, or "" when unavailable.
+pub fn ort_runtime_version() -> str needs { MacAv } {
+    let buf: Vec<u8> = Vec.filled(64, 0u8)
+    let n = MacAv.ort_version(mut buf.items.slice_mut(0, 64))
+    if n == 0 || n > 64 {
+        return ""
+    }
+    std.text.from_utf8_lossy(buf.view_of()[0..n])
+}
+
+priv fn mock_fretting_hand() -> HandPose {
+    let pose = HandPose.absent()
+    pose.present = true
+    pose.confidence = 0.97
+    pose.is_right = false
+    let wrist_x: f32 = 0.34
+    let wrist_y: f32 = 0.68
+    pose.landmarks[0] = Landmark.new(wrist_x, wrist_y, 0.0)
+    for f in 0..5 {
+        let base_x: f32 = wrist_x - 0.04 + f.to_f32() * 0.02
+        let base_y: f32 = wrist_y - 0.05 - f.to_f32() * 0.01
+        for j in 0..4 {
+            let idx: u64 = 1 + f * 4 + j
+            pose.landmarks[idx] = Landmark.new(
+                base_x + j.to_f32() * 0.004,
+                base_y - j.to_f32() * 0.065,
+                0.005 * j.to_f32(),
+            )
+        }
+    }
+    pose
+}
+
+priv fn mock_strumming_hand(wrist_y: f32) -> HandPose {
+    let pose = HandPose.absent()
+    pose.present = true
+    pose.confidence = 0.95
+    pose.is_right = true
+    let wrist_x: f32 = 0.68
+    pose.landmarks[0] = Landmark.new(wrist_x, wrist_y, 0.0)
+    for f in 0..5 {
+        let base_x: f32 = wrist_x - 0.06 + f.to_f32() * 0.022
+        let base_y: f32 = wrist_y - 0.04
+        for j in 0..4 {
+            let idx: u64 = 1 + f * 4 + j
+            pose.landmarks[idx] = Landmark.new(
+                base_x - j.to_f32() * 0.004,
+                base_y - j.to_f32() * 0.025,
+                0.004 * j.to_f32(),
+            )
+        }
+    }
+    pose
+}
+
+test "StrumTracker detects Down and Up strokes with hysteresis and cooldown" {
+    let tracker = StrumTracker.new()
+    let dt: f32 = 1.0 / 30.0
+
+    // Prime with wrist at rest.
+    assert tracker.update(Landmark.new(0.6, 0.40, 0.0), dt) == .None
+
+    // Downstroke: image y increases (hand sweeps toward the floor).
+    let y_down: f32 = 0.55
+    assert tracker.update(Landmark.new(0.6, y_down, 0.0), dt) == .Down
+    assert !tracker.armed
+    assert tracker.last == .Down
+    assert tracker.cooldown_s > 0.0
+
+    // Immediate reversal during cooldown must be rejected.
+    let rev = tracker.update(Landmark.new(0.6, y_down - 0.25, 0.0), dt)
+    assert rev == .None
+
+    // Jitter-sized motion (raw 0.6 heights/s < enter 1.2) never triggers.
+    tracker.reset()
+    assert tracker.update(Landmark.new(0.6, 0.70, 0.0), dt) == .None
+    let jitter_events: u64 = 0
+    for _ in 0..16 {
+        if tracker.update(Landmark.new(0.6, 0.72, 0.0), dt) != .None {
+            jitter_events += 1
+        }
+    }
+    assert jitter_events == 0
+
+    // A real downstroke from rest triggers once, and sustained downward motion
+    // above the enter threshold must not retrigger while latched.
+    tracker.reset()
+    assert tracker.update(Landmark.new(0.6, 0.40, 0.0), dt) == .None
+    assert tracker.update(Landmark.new(0.6, 0.55, 0.0), dt) == .Down
+    let sustained_events: u64 = 0
+    for _ in 0..6 {
+        if tracker.update(Landmark.new(0.6, 0.78, 0.0), dt) != .None {
+            sustained_events += 1
+        }
+    }
+    assert sustained_events == 0
+
+    // Settle at rest (EMA decays below release threshold) then sweep upward.
+    for _ in 0..8 {
+        let _ = tracker.update(Landmark.new(0.6, 0.78, 0.0), dt)
+    }
+    assert tracker.armed
+    let up_events: u64 = 0
+    let up_y: f32 = 0.78
+    for _ in 0..4 {
+        up_y -= 0.15
+        if tracker.update(Landmark.new(0.6, up_y, 0.0), dt) == .Up {
+            up_events += 1
+        }
+    }
+    assert up_events == 1
+    assert tracker.last == .Up
+
+    // Alternating down/up strokes are both detected once cooldown clears.
+    tracker.reset()
+    assert tracker.update(Landmark.new(0.6, 0.50, 0.0), dt) == .None
+    assert tracker.update(Landmark.new(0.6, 0.65, 0.0), dt) == .Down
+    for _ in 0..4 {
+        let _ = tracker.update(Landmark.new(0.6, 0.65, 0.0), dt)
+    }
+    assert tracker.update(Landmark.new(0.6, 0.50, 0.0), dt) == .Up
+}
+
+test "HandTracker.Mock returns both hands and drives alternating strum events" {
+    provide { HandTracker.Mock } {
+        assert HandTracker.is_available()
+        let blank: Vec<u8> = Vec.filled(64 * 64 * 4, 0u8)
+        let (left, right) = HandTracker.detect_hands(blank.view_of(), 64u32, 64u32)
+        assert left.present
+        assert !left.is_right
+        assert left.confidence > 0.9
+        assert right.present
+        assert right.is_right
+        assert left.wrist().y > right.wrist().y
+
+        let tracker = StrumTracker.new()
+        let dt: f32 = 1.0 / 30.0
+        let downs: u64 = 0
+        let ups: u64 = 0
+        for _ in 0..24 {
+            let (_l, r) = HandTracker.detect_hands(blank.view_of(), 64u32, 64u32)
+            let dir = tracker.update_pose(r, dt)
+            if dir == .Down { downs += 1 }
+            if dir == .Up { ups += 1 }
+        }
+        assert downs >= 1
+        assert ups >= 1
+
+        // Absent pose never throws off the tracker.
+        let t2 = StrumTracker.new()
+        assert t2.update_pose(HandPose.absent(), dt) == .None
+        assert t2.update_pose(HandPose.absent(), dt) == .None
+    }
+}

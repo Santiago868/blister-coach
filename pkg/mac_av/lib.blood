@@ -1,0 +1,252 @@
+namespace fretcoach.mac_av
+
+/// macOS privacy permission state for Camera or Microphone.
+@derive(Copy, Eq, Show)
+pub enum AuthStatus {
+    NotDetermined
+    Restricted
+    Denied
+    Authorized
+}
+
+pub fn auth_from_code(code: i32) -> AuthStatus {
+    match code {
+        1 => .Restricted
+        2 => .Denied
+        3 => .Authorized
+        _ => .NotDetermined
+    }
+}
+
+/// Low-level C/ObjC shim binding (`mac/mac_av.m`).
+/// Notice zero `std.Unsafe` or raw `Ptr` needed: Blood slices (`[f32]`, `mut [f32]`, `mut [u8]`)
+/// pass `(ptr, size_t)` safely across the C ABI!
+pub extern service MacAv {
+    fn mic_auth_status() -> i32 = "mac_av_mic_auth_status"
+    fn cam_auth_status() -> i32 = "mac_av_cam_auth_status"
+
+    fn audio_in_start(sample_rate: u32) -> i32 = "mac_av_audio_in_start"
+    fn audio_in_stop() -> () = "mac_av_audio_in_stop"
+    fn audio_in_read(mut dst: [f32]) -> u64 = "mac_av_audio_in_read"
+    fn audio_in_dropped() -> u64 = "mac_av_audio_in_dropped"
+
+    fn audio_out_start(sample_rate: u32) -> i32 = "mac_av_audio_out_start"
+    fn audio_out_stop() -> () = "mac_av_audio_out_stop"
+    fn audio_out_write(src: [f32]) -> u64 = "mac_av_audio_out_write"
+    fn audio_out_buffered() -> u64 = "mac_av_audio_out_buffered"
+
+    fn cam_start() -> i32 = "mac_av_cam_start"
+    fn cam_stop() -> () = "mac_av_cam_stop"
+    fn cam_width() -> u32 = "mac_av_cam_width"
+    fn cam_height() -> u32 = "mac_av_cam_height"
+    fn cam_seq() -> u64 = "mac_av_cam_seq"
+    fn cam_copy_rgba(mut dst: [u8]) -> u64 = "mac_av_cam_copy_rgba"
+
+    fn audio_in_device_count() -> u32 = "mac_av_audio_in_device_count"
+    fn audio_in_device_name(index: u32, mut dst: [u8]) -> u64 = "mac_av_audio_in_device_name"
+    fn audio_in_select_device(index: u32) -> i32 = "mac_av_audio_in_select_device"
+
+    fn ort_available() -> i32 = "mac_av_ort_available"
+    fn ort_version(mut dst: [u8]) -> u64 = "mac_av_ort_version"
+}
+
+/// High-level Blood service for live guitar audio input (Mac Mic or Fender USB interface).
+pub service GuitarInput {
+    fn start(sample_rate: u32) -> i32
+    fn stop() -> ()
+    fn read(mut dst: [f32]) -> u64
+    fn auth_status() -> AuthStatus
+    /// Number of CoreAudio input-capable devices (built-in mic, USB audio interface, ...).
+    fn device_count() -> u32
+    /// UTF-8 display name for an input device ("" when out of range).
+    fn device_name(index: u32) -> str
+    /// Selects the input device used for subsequent `start` / live queue routing (0 = ok).
+    fn select_device(index: u32) -> i32
+}
+
+priv const DEVICE_NAME_CAP: u64 = 256
+
+priv fn read_device_name(index: u32) -> str needs { MacAv } {
+    let buf: Vec<u8> = Vec.filled(DEVICE_NAME_CAP, 0u8)
+    let n = MacAv.audio_in_device_name(index, mut buf.items.slice_mut(0, DEVICE_NAME_CAP))
+    if n == 0 || n > DEVICE_NAME_CAP {
+        return ""
+    }
+    std.text.from_utf8_lossy(buf.view_of()[0..n])
+}
+
+/// High-level Blood service for live stereo audio output (metronome + Karplus-Strong PluckVoice).
+pub service GuitarOutput {
+    fn start(sample_rate: u32) -> i32
+    fn stop() -> ()
+    fn write(src: [f32]) -> u64
+    fn buffered() -> u64
+}
+
+/// High-level Blood service for live webcam capture (RGBA8 latest-frame mailbox).
+pub service Webcam {
+    fn start() -> i32
+    fn stop() -> ()
+    fn width() -> u32
+    fn height() -> u32
+    fn seq() -> u64
+    fn copy_rgba(mut dst: [u8]) -> u64
+    fn auth_status() -> AuthStatus
+}
+
+/// Production macOS CoreAudio input layer.
+pub layer GuitarInput.Live: GuitarInput needs { MacAv } {
+    fn start(sample_rate: u32) -> i32 { MacAv.audio_in_start(sample_rate) }
+    fn stop() -> () { MacAv.audio_in_stop() }
+    fn read(mut dst: [f32]) -> u64 { MacAv.audio_in_read(mut dst) }
+    fn auth_status() -> AuthStatus { auth_from_code(MacAv.mic_auth_status()) }
+    fn device_count() -> u32 { MacAv.audio_in_device_count() }
+    fn device_name(index: u32) -> str { read_device_name(index) }
+    fn select_device(index: u32) -> i32 { MacAv.audio_in_select_device(index) }
+}
+
+/// Production macOS CoreAudio output layer.
+pub layer GuitarOutput.Live: GuitarOutput needs { MacAv } {
+    fn start(sample_rate: u32) -> i32 { MacAv.audio_out_start(sample_rate) }
+    fn stop() -> () { MacAv.audio_out_stop() }
+    fn write(src: [f32]) -> u64 { MacAv.audio_out_write(src) }
+    fn buffered() -> u64 { MacAv.audio_out_buffered() }
+}
+
+/// Production macOS AVFoundation webcam layer.
+pub layer Webcam.Live: Webcam needs { MacAv } {
+    fn start() -> i32 { MacAv.cam_start() }
+    fn stop() -> () { MacAv.cam_stop() }
+    fn width() -> u32 { MacAv.cam_width() }
+    fn height() -> u32 { MacAv.cam_height() }
+    fn seq() -> u64 { MacAv.cam_seq() }
+    fn copy_rgba(mut dst: [u8]) -> u64 { MacAv.cam_copy_rgba(mut dst) }
+    fn auth_status() -> AuthStatus { auth_from_code(MacAv.cam_auth_status()) }
+}
+
+/// Hardware-free silent audio input layer for deterministic `blood test` runs.
+pub layer GuitarInput.Silent: GuitarInput {
+    fn start(_sample_rate: u32) -> i32 { 0 }
+    fn stop() -> () {}
+    fn read(mut dst: [f32]) -> u64 {
+        for i in 0..dst.len() { dst[i] = 0.0 }
+        dst.len()
+    }
+    fn auth_status() -> AuthStatus { .Authorized }
+    fn device_count() -> u32 { 1 }
+    fn device_name(index: u32) -> str { if index == 0 { "Built-in Microphone (Silent)" } else { "" } }
+    fn select_device(index: u32) -> i32 { if index == 0 { 0 } else { -1 } }
+}
+
+/// Hardware-free test layer emitting a clean 110 Hz (open A string) sine wave!
+pub layer GuitarInput.SyntheticA2: GuitarInput {
+    fn start(_sample_rate: u32) -> i32 { 0 }
+    fn stop() -> () {}
+    fn read(mut dst: [f32]) -> u64 {
+        let freq: f64 = 110.0
+        let sr: f64 = 48000.0
+        for i in 0..dst.len() {
+            let phase = std.f64.TAU * freq * i.to_f64() / sr
+            dst[i] = (0.5 * std.f64.sin(phase)).to_f32()
+        }
+        dst.len()
+    }
+    fn auth_status() -> AuthStatus { .Authorized }
+    fn device_count() -> u32 { 2 }
+    fn device_name(index: u32) -> str {
+        match index {
+            0 => "Synthetic A2 (Open String)",
+            1 => "Synthetic USB Guitar Interface",
+            _ => "",
+        }
+    }
+    fn select_device(index: u32) -> i32 { if index < 2 { 0 } else { -1 } }
+}
+
+/// Hardware-free sink audio output layer for deterministic `blood test` runs.
+pub layer GuitarOutput.Null: GuitarOutput {
+    fn start(_sample_rate: u32) -> i32 { 0 }
+    fn stop() -> () {}
+    fn write(src: [f32]) -> u64 { src.len() }
+    fn buffered() -> u64 { 0 }
+}
+
+/// Hardware-free mock webcam layer returning a solid test pattern (4x4 RGBA).
+pub layer Webcam.Mock: Webcam {
+    fn start() -> i32 { 0 }
+    fn stop() -> () {}
+    fn width() -> u32 { 4 }
+    fn height() -> u32 { 4 }
+    fn seq() -> u64 { 1 }
+    fn copy_rgba(mut dst: [u8]) -> u64 {
+        let need: u64 = 4 * 4 * 4
+        if dst.len() < need { return 0 }
+        for i in 0..need {
+            dst[i] = if i % 4 == 3 { 255 } else { 128 }
+        }
+        1
+    }
+    fn auth_status() -> AuthStatus { .Authorized }
+}
+
+pub fn shim_version() -> u64 { 1 }
+
+test "hardware-free GuitarInput.SyntheticA2 and Webcam.Mock work with zero hardware" {
+    provide { GuitarInput.SyntheticA2, GuitarOutput.Null, Webcam.Mock } {
+        assert GuitarInput.start(48000) == 0
+        assert GuitarInput.auth_status() == .Authorized
+        let buf: Vec<f32> = Vec.filled(1024, 0.0)
+        let n = GuitarInput.read(mut buf.items.slice_mut(0, 1024))
+        assert n == 1024
+        assert buf[10] > 0.0
+
+        assert Webcam.start() == 0
+        assert Webcam.width() == 4
+        let pixels: Vec<u8> = Vec.filled(64, 0)
+        assert Webcam.copy_rgba(mut pixels.items.slice_mut(0, 64)) == 1
+        assert pixels[3] == 255
+    }
+}
+
+test "GuitarInput device helpers enumerate names and validate selection indices" {
+    provide { GuitarInput.SyntheticA2 } {
+        assert GuitarInput.device_count() == 2
+        assert GuitarInput.device_name(0) == "Synthetic A2 (Open String)"
+        assert GuitarInput.device_name(1) == "Synthetic USB Guitar Interface"
+        assert GuitarInput.device_name(2) == ""
+        assert GuitarInput.device_name(9999) == ""
+        assert GuitarInput.select_device(0) == 0
+        assert GuitarInput.select_device(1) == 0
+        assert GuitarInput.select_device(2) < 0
+    }
+    provide { GuitarInput.Silent } {
+        assert GuitarInput.device_count() == 1
+        assert GuitarInput.device_name(0) == "Built-in Microphone (Silent)"
+        assert GuitarInput.device_name(1) == ""
+        assert GuitarInput.select_device(0) == 0
+        assert GuitarInput.select_device(1) < 0
+    }
+}
+
+test "MacAv CoreAudio device probe and ONNX Runtime dlopen probe are graceful" {
+    provide { MacAv } {
+        let count = MacAv.audio_in_device_count()
+        let buf: Vec<u8> = Vec.filled(256, 0u8)
+        if count > 0 {
+            let n = MacAv.audio_in_device_name(0, mut buf.items.slice_mut(0, 256))
+            assert n > 0
+            assert n < 256
+            assert buf[n] == 0
+        }
+        assert MacAv.audio_in_device_name(count, mut buf.items.slice_mut(0, 256)) == 0
+        assert MacAv.audio_in_select_device(987654) < 0
+
+        let ort = MacAv.ort_available()
+        assert ort == 0 || ort == 1
+        let vbuf: Vec<u8> = Vec.filled(64, 0u8)
+        let vn = MacAv.ort_version(mut vbuf.items.slice_mut(0, 64))
+        if ort == 0 {
+            assert vn == 0
+        }
+    }
+}

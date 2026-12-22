@@ -1,0 +1,150 @@
+namespace fretcoach.app.ui_tests
+
+// ---------------------------------------------------------------------------
+// Headless UI tests for the Wave-2 Blister Coach views (FakeShell + OutlineText)
+// ---------------------------------------------------------------------------
+
+priv fn bc_ui_draw(state: fretcoach.app.AppState, mut v: ui.View<fretcoach.app.Msg>) {
+    fretcoach.app.render_blister_coach(ui.app.MAIN, state, mut v)
+}
+
+priv fn bc_ui_draw_canvases(state: fretcoach.app.AppState, mut v: ui.View<fretcoach.app.Msg>) {
+    if state.grips.len() > 6 {
+        fretcoach.app.draw_chord_diagram(mut v, "canvas_chord_a", state.grips[0])
+        fretcoach.app.draw_chord_diagram(mut v, "canvas_chord_g", state.grips[6])
+    }
+    fretcoach.app.draw_fretboard_overlay(mut v, "canvas_overlay", state)
+}
+
+priv fn bc_ui_state(tab: fretcoach.app.AppTab) -> fretcoach.app.AppState {
+    let s = fretcoach.app.AppState.new()
+    s.active_tab = tab
+    s
+}
+
+/// Builds an AppState that hits the non-empty branches of every tab (devices, pitch lock,
+/// tracked hands, take-day lesson, active OMC, online LM Studio, tempo mode).
+priv fn bc_ui_populated(tab: fretcoach.app.AppTab) -> fretcoach.app.AppState {
+    let s = bc_ui_state(tab)
+    s.current_day = 14
+    s.active_block = 2
+    s.fingertip_saver_15m = true
+    s.active_chord = 6
+    s.demo_song_idx = 2
+    s.capo = 2
+    s.tuner.capo = 2
+    s.last_chord_label = "G"
+    s.last_chord_score = 0.93
+    s.last_chord_match = true
+    s.roll_call_string = 2
+    s.roll_call_msg = "String 4 · D3: Clean — 146.8 Hz, +1 cent"
+    s.metronome_on = true
+    s.beat_counter = 3
+    s.omc = fretcoach.coach.OmcCounter.with_best(48)
+    s.omc.start()
+    s.omc.record_switch()
+    s.omc.tick(12000u64)
+    s.omc_running = true
+    s.omc_seconds_left = 41
+    s.coach_note = "Keep your strumming wrist loose through the D DU UDU pattern."
+    s.form_check_note = "Arch your index finger so the high e string rings clearly on C."
+    s.lm_studio_online = true
+    s.input_devices.push("MacBook Pro Microphone")
+    s.input_devices.push("Fender Mustang Micro 1/4-inch USB")
+    s.selected_device = 1u32
+    s.audio_in_ok = true
+    s.audio_out_ok = true
+    s.cam_running = true
+    s.ort_available = true
+    s.tuner.status = fretcoach.app.TunerStatus {
+        has_pitch: true
+        hz: 110.0
+        clarity: 0.91
+        rms: 0.18
+        string_idx: 1
+        cents: -4.0
+        in_tune: true
+    }
+    s.last_strum_dir = .Down
+    s.left_hand.present = true
+    s.left_hand.confidence = 0.92
+    s.left_hand.landmarks[8] = fretcoach.mac_av.Landmark.new(0.40, 0.55, 0.0)
+    s.left_hand.landmarks[12] = fretcoach.mac_av.Landmark.new(0.44, 0.58, 0.0)
+    s.right_hand.present = true
+    s.right_hand.confidence = 0.88
+    s.right_hand.landmarks[8] = fretcoach.mac_av.Landmark.new(0.35, 0.62, 0.0)
+    s.practice.mode = .TempoMode
+    s.practice.config.tempo_pct = 70
+    s.practice.position = 2
+    s.practice.clean_reps = 2
+    s.practice.clean_loops = 1
+    s.practice.loops_completed = 4
+    s.practice.total_reps = 14
+    s.practice.total_matched = 11
+    s.practice.last_clean_pct = 82.5
+    s.practice.best_clean_pct = 91.0
+    s
+}
+
+test "Blister Coach renders all 4 tabs cleanly in a headless FakeShell" {
+    let tabs: [fretcoach.app.AppTab; 4] = [.Session, .Tuner, .SongLab, .Webcam]
+    for i in 0..4u64 {
+        let s = bc_ui_state(tabs[i])
+        let w = ui.Scene.open<fretcoach.app.Msg>(256u64, 1120.0, 720.0)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let kind = w.step_with(s, mut sh, ui.OutlineText {}, bc_ui_draw)
+        assert kind is .Rebuild { .. }
+        assert w.node_count() > 60u64
+        assert ui.Scene.a11y_count(w) > 20u64
+
+        // A repeat frame with the same state stays healthy and does not trap.
+        let sh2 = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh2, ui.OutlineText {}, bc_ui_draw)
+    }
+}
+
+test "Blister Coach switches through all 4 tabs on one Scene via invalidate" {
+    let s = bc_ui_state(.Session)
+    let w = ui.Scene.open<fretcoach.app.Msg>(512u64, 1120.0, 720.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let first = w.step_with(s, mut sh, ui.OutlineText {}, bc_ui_draw)
+    assert first is .Rebuild { .. }
+    let session_nodes = w.node_count()
+    assert session_nodes > 60u64
+
+    let next_tabs: [fretcoach.app.AppTab; 4] = [.Tuner, .SongLab, .Webcam, .Session]
+    for i in 0..4u64 {
+        s.active_tab = next_tabs[i]
+        w.invalidate()
+        let kind = w.step_with(s, mut sh, ui.OutlineText {}, bc_ui_draw)
+        assert kind is .Rebuild { .. }
+        assert w.node_count() > 60u64
+        assert ui.Scene.a11y_count(w) > 20u64
+    }
+}
+
+test "Blister Coach renders populated Tuner, Song Lab, Webcam and Session states" {
+    let tabs: [fretcoach.app.AppTab; 4] = [.Tuner, .SongLab, .Webcam, .Session]
+    for i in 0..4u64 {
+        let s = bc_ui_populated(tabs[i])
+        let w = ui.Scene.open<fretcoach.app.Msg>(256u64, 1120.0, 720.0)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let kind = w.step_with(s, mut sh, ui.OutlineText {}, bc_ui_draw)
+        assert kind is .Rebuild { .. }
+        assert w.node_count() > 60u64
+        assert ui.Scene.a11y_count(w) > 20u64
+    }
+}
+
+test "Chord diagrams and fretboard overlay canvases paint cleanly with tracked hands" {
+    let s = bc_ui_populated(.Webcam)
+    let w = ui.Scene.open<fretcoach.app.Msg>(64u64, 1120.0, 720.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let kind = w.step_with(s, mut sh, ui.OutlineText {}, bc_ui_draw_canvases)
+    assert kind is .Rebuild { .. }
+    assert w.node_count() > 0u64
+}

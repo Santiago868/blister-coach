@@ -1,0 +1,316 @@
+namespace fretcoach.dsp
+
+// Deterministic, hardware-free DSP tests: synthesized Karplus-Strong chords via Blood's
+// `audio.PluckVoice`, onset detection, chroma chord recognition, String Roll-Call, homography
+// round-trips and One Euro jitter smoothing.
+
+priv fn chord(s: str) -> fretcoach.music.Chord {
+    let .Some(c) = fretcoach.music.parse_chord(s) else {
+        assert false
+        return fretcoach.music.Chord.new(.C, .Major)
+    }
+    c
+}
+
+priv fn grip_index(c: fretcoach.music.Chord) -> u64 {
+    let grips = fretcoach.music.month1_grips()
+    for i in 0..grips.len() {
+        if grips[i].chord == c { return i }
+    }
+    0
+}
+
+/// Mixes one 6-string acoustic strum (12 ms roll between strings) into `out` starting at
+/// `start_sample`, using Blood's Karplus-Strong `audio.PluckVoice`.
+priv fn mix_strum(
+    mut out: Vec<f32>,
+    grip: fretcoach.music.ChordGrip,
+    start_sample: u64,
+    damping: f32,
+    bright: f32,
+    seed_base: u64,
+) {
+    if start_sample >= out.len() { return }
+    let voices: Vec<audio.PluckVoice> = Vec.with_capacity(6)
+    let active: [bool; 6] = [false; 6]
+    let offsets: [u64; 6] = [0; 6]
+    let roll: u64 = 576
+    let step: u64 = 0
+    for s in 0..6u64 {
+        voices.push(audio.PluckVoice.new())
+        let pos = grip.strings[s]
+        if pos.fret >= 0 {
+            let hz = fretcoach.music.capo_string_hz(s, pos.fret.to_u8()).to_f32()
+            voices[s].trigger(hz, 0.75, 0.0, damping, 0.28, bright, 0.0, seed_base + s * 37 + 1)
+            active[s] = true
+            offsets[s] = step * roll
+            step += 1
+        }
+    }
+    let count = out.len() - start_sample
+    for i in 0..count {
+        let acc: f32 = 0.0
+        for s in 0..6u64 {
+            if active[s] && i >= offsets[s] {
+                let (l, _r) = voices[s].step()
+                acc += l
+            }
+        }
+        out[start_sample + i] = out[start_sample + i] + acc * 0.42
+    }
+}
+
+/// Renders one isolated strum after `leading_silence` samples.
+priv fn render_strum(
+    grip: fretcoach.music.ChordGrip,
+    leading_silence: u64,
+    total_samples: u64,
+    damping: f32,
+    bright: f32,
+) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(total_samples, 0.0)
+    mix_strum(mut out, grip, leading_silence, damping, bright, 1000)
+    out
+}
+
+/// Renders one plucked string at `hz` for `total_samples`.
+priv fn render_pluck(hz: f32, total_samples: u64, vel: f32, damping: f32, bright: f32) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(total_samples, 0.0)
+    let v = audio.PluckVoice.new()
+    v.trigger(hz, vel, 0.0, damping, 0.28, bright, 0.0, 4242)
+    for i in 0..total_samples {
+        let (l, _r) = v.step()
+        out[i] = l
+    }
+    out
+}
+
+test "score_beat_timing classifies on-beat, early and late with exact error" {
+    let ok = score_beat_timing(1045.0, 1000.0)
+    assert ok.verdict is .OnBeat
+    assert (ok.error_ms - 45.0).abs() < 1.0e-9
+
+    let ok_early = score_beat_timing(955.0, 1000.0)
+    assert ok_early.verdict is .OnBeat
+    assert (ok_early.error_ms + 45.0).abs() < 1.0e-9
+
+    let early = score_beat_timing(940.0, 1000.0)
+    assert early.verdict is .Early
+    assert (early.error_ms + 60.0).abs() < 1.0e-9
+    assert (early.abs_error_ms - 60.0).abs() < 1.0e-9
+
+    let late = score_beat_timing(1120.5, 1000.0)
+    assert late.verdict is .Late
+    assert (late.error_ms - 120.5).abs() < 1.0e-9
+}
+
+test "OnsetDetector fires once for one PluckVoice G-major strum" {
+    let grips = fretcoach.music.month1_grips()
+    let idx = grip_index(chord("G"))
+    let audio = render_strum(grips[idx], 4800, 96000, 0.14, 0.78)
+    let events = detect_onsets(audio.view_of(), 48000)
+    assert events.len() == 1
+    let ev = events[0]
+    // The strum starts at sample 4800 and rolls ~60 ms across six strings.
+    let delta = ev.sample_index.to_f64() - 4800.0
+    assert delta > -960.0 && delta < 1920.0
+    assert ev.rms > 0.012
+    assert ev.flux > 0.004
+}
+
+test "OnsetDetector hears two strums 0.7 s apart and nothing on silence" {
+    let grips = fretcoach.music.month1_grips()
+    let g_idx = grip_index(chord("G"))
+    let c_idx = grip_index(chord("C"))
+    let audio: Vec<f32> = Vec.filled(96000, 0.0)
+    mix_strum(mut audio, grips[g_idx], 4800, 0.14, 0.78, 1000)
+    mix_strum(mut audio, grips[c_idx], 38400, 0.14, 0.78, 2000)
+    let events = detect_onsets(audio.view_of(), 48000)
+    assert events.len() == 2
+    assert events[0].sample_index < events[1].sample_index
+
+    let silence: Vec<f32> = Vec.filled(48000, 0.0)
+    let none = detect_onsets(silence.view_of(), 48000)
+    assert none.len() == 0
+}
+
+test "score_chord_candidates identifies G, C, D and Em from PluckVoice chords" {
+    let grips = fretcoach.music.month1_grips()
+    let candidates = [chord("G"), chord("C"), chord("D"), chord("Em")]
+    for expected in candidates {
+        let idx = grip_index(expected)
+        let audio = render_strum(grips[idx], 2400, 72000, 0.10, 0.80)
+        let window = audio[9600..(9600 + 16384)]
+        let verdict = score_chord_candidates(window, 48000, candidates, expected)
+        assert verdict.matched_chord == expected
+        assert verdict.is_match
+        assert verdict.expected_score == verdict.best_score
+        assert verdict.best_score > CHORD_MATCH_THRESHOLD
+        assert verdict.confidence > 0.0
+    }
+}
+
+test "score_chord_candidates rejects a wrong expected chord and silence" {
+    let grips = fretcoach.music.month1_grips()
+    let candidates = [chord("G"), chord("C"), chord("D"), chord("Em")]
+    let idx = grip_index(chord("G"))
+    let audio = render_strum(grips[idx], 2400, 72000, 0.10, 0.80)
+    let window = audio[9600..(9600 + 16384)]
+    let wrong = score_chord_candidates(window, 48000, candidates, chord("C"))
+    assert wrong.matched_chord == chord("G")
+    assert !wrong.is_match
+    assert wrong.expected_score < wrong.best_score
+
+    let silence: Vec<f32> = Vec.filled(16384, 0.0)
+    let silent = score_chord_candidates(silence.view_of(), 48000, candidates, chord("G"))
+    assert !silent.is_match
+    assert silent.best_score == 0.0
+    assert silent.confidence == 0.0
+}
+
+test "check_single_string_ring marks a clean 110 Hz A string Clean" {
+    let audio = render_pluck(110.0, 72000, 0.8, 0.10, 0.78)
+    let res = check_single_string_ring(audio.view_of(), 48000, 110.0)
+    assert res.status is .Clean
+    assert res.measured_hz > 108.0 && res.measured_hz < 112.0
+    assert res.clarity > 0.65
+    assert res.cents_error.abs() < 20.0
+}
+
+test "check_single_string_ring marks silence TooQuiet and a palm-muted pluck Muted" {
+    let silence: Vec<f32> = Vec.filled(24000, 0.0)
+    let quiet = check_single_string_ring(silence.view_of(), 48000, 110.0)
+    assert quiet.status is .TooQuiet
+
+    let muted = render_pluck(110.0, 72000, 0.8, 0.95, 0.78)
+    let res = check_single_string_ring(muted.view_of(), 48000, 110.0)
+    assert res.status is .Muted
+}
+
+test "check_single_string_ring marks a wrong string WrongPitch" {
+    let audio = render_pluck(146.83, 72000, 0.8, 0.10, 0.78)
+    let res = check_single_string_ring(audio.view_of(), 48000, 110.0)
+    assert res.status is .WrongPitch
+    assert res.cents_error > 400.0
+}
+
+test "FretboardCalib round-trips all 4 corners and fret-5 midpoint within 0.5 px" {
+    let nut_low = Point2 { x: 180.0, y: 720.0 }
+    let nut_high = Point2 { x: 310.0, y: 115.0 }
+    let f12_low = Point2 { x: 742.0, y: 648.0 }
+    let f12_high = Point2 { x: 565.0, y: 182.0 }
+    let calib = FretboardCalib.new(nut_low, nut_high, f12_low, f12_high)
+
+    let corners = [nut_low, nut_high, f12_low, f12_high]
+    let expected_uv = [
+        Point2 { x: 0.0, y: 0.0 }
+        Point2 { x: 0.0, y: 1.0 }
+        Point2 { x: 1.0, y: 0.0 }
+        Point2 { x: 1.0, y: 1.0 }
+    ]
+    for i in 0..4u64 {
+        let uv = screen_to_fretboard(calib, corners[i])
+        assert uv is .Some(_)
+        if uv is .Some(p) {
+            assert (p.x - expected_uv[i].x).abs() < 1.0e-6
+            assert (p.y - expected_uv[i].y).abs() < 1.0e-6
+        }
+        let back = fretboard_to_screen(calib, expected_uv[i].x, expected_uv[i].y)
+        let dx = back.x - corners[i].x
+        let dy = back.y - corners[i].y
+        assert std.f64.sqrt(dx * dx + dy * dy) < 0.5
+    }
+
+    // Fret 5 wire sits at u = 2 * (1 - 2^(-5/12)) ~= 0.50169.
+    let u5 = fret_wire_u(5)
+    assert (u5 - 0.50169).abs() < 0.001
+    let wire_pt = fretboard_to_screen(calib, u5, 0.5)
+    let uv5 = screen_to_fretboard(calib, wire_pt)
+    assert uv5 is .Some(_)
+    if uv5 is .Some(p) {
+        let back = fretboard_to_screen(calib, p.x, p.y)
+        let dx = back.x - wire_pt.x
+        let dy = back.y - wire_pt.y
+        assert std.f64.sqrt(dx * dx + dy * dy) < 0.5
+        assert (p.x - u5).abs() < 1.0e-9
+        assert (p.y - 0.5).abs() < 1.0e-9
+    }
+    let frustum = fretboard_to_screen(calib, fret_wire_u(12), 0.0)
+    let dx12 = frustum.x - f12_low.x
+    let dy12 = frustum.y - f12_low.y
+    assert std.f64.sqrt(dx12 * dx12 + dy12 * dy12) < 0.5
+}
+
+test "map_fingertip resolves string/fret and flags off-board points" {
+    let calib = FretboardCalib.new(
+        Point2 { x: 180.0, y: 720.0 },
+        Point2 { x: 310.0, y: 115.0 },
+        Point2 { x: 742.0, y: 648.0 },
+        Point2 { x: 565.0, y: 182.0 },
+    )
+    // Fret 5 wire, v = 0.25 -> second string from the low-E side = string 5.
+    let pt = fretboard_to_screen(calib, fret_wire_u(5), 0.25)
+    let hit = map_fingertip(calib, pt)
+    assert hit is .Some(_)
+    if hit is .Some(h) {
+        assert h.on_fretboard
+        assert h.fret == 5
+        assert h.string == 5
+    }
+    // Center of the first fret space (between nut and wire 1) and v near mid -> string 4.
+    let mid_first = fretboard_to_screen(calib, fret_wire_u(1) * 0.5, 0.42)
+    let hit2 = map_fingertip(calib, mid_first)
+    assert hit2 is .Some(_)
+    if hit2 is .Some(h) {
+        assert h.fret == 0
+        assert h.string == 4
+        assert h.on_fretboard
+    }
+    // Far outside the board: maps, but not on the fretboard.
+    let off = map_fingertip(calib, Point2 { x: 1500.0, y: 900.0 })
+    assert off is .Some(_)
+    if off is .Some(h) {
+        assert !h.on_fretboard
+    }
+}
+
+test "OneEuroFilter removes landmark jitter while tracking motion" {
+    let filter = OneEuroFilter.new(1.0, 0.007, 1.0)
+    let n: u64 = 120
+    let raw_x: Vec<f64> = Vec.with_capacity(n)
+    let raw_y: Vec<f64> = Vec.with_capacity(n)
+    let filt_x: Vec<f64> = Vec.with_capacity(n)
+    let filt_y: Vec<f64> = Vec.with_capacity(n)
+    for i in 0..n {
+        let t = i.to_f64() / 30.0
+        // Jittery measurement around a fixed hand position (100, 200).
+        let rx = 100.0 + 9.0 * std.f64.sin(i.to_f64() * 2.3)
+        let ry = 200.0 + 7.0 * std.f64.cos(i.to_f64() * 1.9)
+        let out = filter.filter(Point2 { x: rx, y: ry }, t)
+        raw_x.push(rx)
+        raw_y.push(ry)
+        filt_x.push(out.x)
+        filt_y.push(out.y)
+    }
+    let raw_err: f64 = 0.0
+    let filt_err: f64 = 0.0
+    let count: f64 = 0.0
+    for i in 10..n {
+        let rdx = raw_x[i] - 100.0
+        let rdy = raw_y[i] - 200.0
+        let fdx = filt_x[i] - 100.0
+        let fdy = filt_y[i] - 200.0
+        raw_err += rdx * rdx + rdy * rdy
+        filt_err += fdx * fdx + fdy * fdy
+        count += 1.0
+    }
+    let raw_rms = std.f64.sqrt(raw_err / count)
+    let filt_rms = std.f64.sqrt(filt_err / count)
+    assert filt_rms < raw_rms * 0.45
+
+    // A genuine large move must be tracked (filter output converges toward the new position).
+    let moved = filter.filter(Point2 { x: 160.0, y: 200.0 }, n.to_f64() / 30.0)
+    assert moved.x > filt_x[n - 1] + 1.0
+    let settled = filter.filter(Point2 { x: 160.0, y: 200.0 }, (n.to_f64() + 10.0) / 30.0)
+    assert settled.x > 130.0
+}

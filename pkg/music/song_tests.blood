@@ -1,0 +1,369 @@
+namespace fretcoach.music
+
+test "parse_chordpro parses directives, sections, inline chords, and unique order" {
+    let chart = parse_chordpro("""
+{title: Amazing Grace}
+{artist: Traditional}
+{key: G}
+{capo: 2}
+{tempo: 90}
+{time: 3/4}
+{comment: Intro}
+{sov}
+[G]Amazing [G7]grace how [C]sweet the [G]sound
+That [Em]saved a [D]wretch like [G]me
+{eov}
+{soc}
+[G]I once was [C]lost but [G]now am found
+{eoc}
+""")
+    assert chart.title == "Amazing Grace"
+    assert chart.artist == "Traditional"
+    assert chart.key == "G"
+    assert chart.capo == 2
+    assert chart.tempo_bpm == 90
+    assert chart.time_sig == "3/4"
+    assert chart.sections.len() == 3
+    assert chart.sections[0].kind == "comment"
+    assert chart.sections[0].label == "Intro"
+    assert chart.sections[1].kind == "verse"
+    assert chart.sections[1].lines.len() == 2
+    assert chart.sections[1].lines[0].lyrics == "Amazing grace how sweet the sound"
+    assert chart.sections[1].lines[0].chords.len() == 4
+    assert chart.sections[1].lines[0].chords[0].label() == "G"
+    assert chart.sections[1].lines[0].chords[1].label() == "G"
+    assert chart.sections[1].lines[0].chords[2].label() == "C"
+    assert chart.sections[1].lines[0].chords[3].label() == "G"
+    assert chart.sections[1].lines[0].chord_positions.len() == 4
+    assert chart.sections[1].lines[0].chord_positions[0] == 0
+    assert chart.sections[1].lines[0].chord_positions[1] == 8
+    assert chart.sections[1].lines[1].lyrics == "That saved a wretch like me"
+    assert chart.sections[1].lines[1].chords.len() == 3
+    assert chart.sections[1].lines[1].chords[0].label() == "Em"
+    assert chart.sections[1].lines[1].chords[1].label() == "D"
+    assert chart.sections[1].lines[1].chords[2].label() == "G"
+    assert chart.sections[2].kind == "chorus"
+    assert chart.sections[2].lines.len() == 1
+    assert chart.sections[2].lines[0].lyrics == "I once was lost but now am found"
+    assert chart.unique_chords.len() == 4
+    assert chart.unique_chords[0].label() == "G"
+    assert chart.unique_chords[1].label() == "C"
+    assert chart.unique_chords[2].label() == "Em"
+    assert chart.unique_chords[3].label() == "D"
+}
+
+test "parse_chordpro supports short and long directive aliases and keeps unknown brackets" {
+    let chart = parse_chordpro("""
+{t: Short Title}
+{a: Short Artist}
+{start_of_verse}
+[G]Keep [N.C.]this [Em]line
+{end_of_verse}
+{start_of_chorus}
+[C]Chorus [D]line
+{end_of_chorus}
+""")
+    assert chart.title == "Short Title"
+    assert chart.artist == "Short Artist"
+    assert chart.sections.len() == 2
+    assert chart.sections[0].kind == "verse"
+    assert chart.sections[0].lines[0].lyrics == "Keep [N.C.]this line"
+    assert chart.sections[0].lines[0].chords.len() == 2
+    assert chart.sections[0].lines[0].chords[0].label() == "G"
+    assert chart.sections[0].lines[0].chords[1].label() == "Em"
+    assert chart.sections[1].kind == "chorus"
+    assert chart.sections[1].lines[0].chords.len() == 2
+    assert chart.sections[1].lines[0].chords[0].label() == "C"
+    assert chart.sections[1].lines[0].chords[1].label() == "D"
+    assert chart.unique_chords.len() == 4
+    assert chart.unique_chords[0].label() == "G"
+    assert chart.unique_chords[1].label() == "Em"
+    assert chart.unique_chords[2].label() == "C"
+    assert chart.unique_chords[3].label() == "D"
+}
+
+test "parse_chordpro handles chords-over-lyrics text without brackets" {
+    let chart = parse_chordpro("""
+{title: Stand By Me}
+{artist: Ben E. King}
+{key: A}
+
+A       F#m     D       E
+When the night has come
+And the land is dark
+A       F#m     D       E
+And the moon is the only light we'll see
+No I won't be afraid
+""")
+    assert chart.title == "Stand By Me"
+    assert chart.artist == "Ben E. King"
+    assert chart.key == "A"
+    assert chart.sections.len() == 1
+    assert chart.sections[0].kind == "none"
+    assert chart.sections[0].lines.len() == 4
+    assert chart.sections[0].lines[0].lyrics == "When the night has come"
+    assert chart.sections[0].lines[0].chords.len() == 4
+    assert chart.sections[0].lines[0].chords[0].label() == "A"
+    assert chart.sections[0].lines[0].chords[1].label() == "F#m"
+    assert chart.sections[0].lines[0].chords[2].label() == "D"
+    assert chart.sections[0].lines[0].chords[3].label() == "E"
+    assert chart.sections[0].lines[0].chord_positions.len() == 4
+    assert chart.sections[0].lines[0].chord_positions[0] == 0
+    assert chart.sections[0].lines[0].chord_positions[1] == 8
+    assert chart.sections[0].lines[1].lyrics == "And the land is dark"
+    assert chart.sections[0].lines[1].chords.len() == 0
+    assert chart.sections[0].lines[2].lyrics == "And the moon is the only light we'll see"
+    assert chart.sections[0].lines[2].chords.len() == 4
+    assert chart.sections[0].lines[3].lyrics == "No I won't be afraid"
+    assert chart.sections[0].lines[3].chords.len() == 0
+    assert chart.unique_chords.len() == 4
+    assert chart.unique_chords[0].label() == "A"
+    assert chart.unique_chords[1].label() == "F#m"
+    assert chart.unique_chords[2].label() == "D"
+    assert chart.unique_chords[3].label() == "E"
+}
+
+test "source capo metadata is normalized before arranging" {
+    let chart = parse_chordpro("""
+{title: Capo Two Song}
+{key: A}
+{capo: 2}
+{sov}
+[G]One [Em]two [C]three [D]four
+{eov}
+""")
+    assert chart.capo == 2
+    assert chart.unique_chords.len() == 4
+    let arr = chart.arrange_for_month1(7)
+    assert arr.unplayable_count == 0
+    assert arr.substitution_count == 0
+    assert arr.capo == 2
+    assert arr.shape_key == .G
+    assert arr.sounding_key == .A
+    assert arr.chords.len() == 4
+    assert arr.chords[0].shape.label() == "G"
+    assert arr.chords[0].sounding.label() == "A"
+    assert arr.chords[1].shape.label() == "Em"
+    assert arr.chords[1].sounding.label() == "F#m"
+    assert arr.chords[2].shape.label() == "C"
+    assert arr.chords[2].sounding.label() == "D"
+    assert arr.chords[3].shape.label() == "D"
+    assert arr.chords[3].sounding.label() == "E"
+}
+
+test "bracketed chart with no source capo arranges from sounding chords" {
+    let chart = parse_chordpro("""
+{title: Capo Five Test}
+[C]Line one [G]here [Am]now [F]end
+""")
+    assert chart.capo == 0
+    assert chart.unique_chords.len() == 4
+    let arr = chart.arrange_for_month1(7)
+    assert arr.unplayable_count == 0
+    assert arr.substitution_count == 0
+    assert arr.capo == 5
+    assert arr.chords[0].shape.label() == "G"
+    assert arr.chords[1].shape.label() == "D"
+    assert arr.chords[2].shape.label() == "Em"
+    assert arr.chords[3].shape.label() == "C"
+}
+
+test "parse_chordpro handles empty input" {
+    let chart = parse_chordpro("")
+    assert chart.title == ""
+    assert chart.artist == ""
+    assert chart.capo == 0
+    assert chart.tempo_bpm == 0
+    assert chart.sections.len() == 0
+    assert chart.unique_chords.len() == 0
+}
+
+test "30-minute blocks total 30 with expected names" {
+    let blocks = daily_30m_blocks()
+    assert blocks.len() == 5
+    assert blocks[0].name == "Tune"
+    assert blocks[1].name == "Theory"
+    assert blocks[2].name == "Drills"
+    assert blocks[3].name == "Song Lab"
+    assert blocks[4].name == "Close"
+    assert blocks[0].minutes == 4
+    assert blocks[1].minutes == 5
+    assert blocks[2].minutes == 9
+    assert blocks[3].minutes == 10
+    assert blocks[4].minutes == 2
+    let total: u64 = 0
+    for b in blocks {
+        assert b.minutes > 0
+        assert b.purpose.len() > 0
+        total += b.minutes.to_u64()
+    }
+    assert total == 30
+}
+
+test "15-minute fingertip-saver blocks total 15 with expected names" {
+    let blocks = daily_15m_fingertip_saver_blocks()
+    assert blocks.len() == 4
+    assert blocks[0].name == "Tune"
+    assert blocks[1].name == "Hardest Drill"
+    assert blocks[2].name == "Song Lab"
+    assert blocks[3].name == "Close"
+    assert blocks[0].minutes == 2
+    assert blocks[1].minutes == 4
+    assert blocks[2].minutes == 7
+    assert blocks[3].minutes == 2
+    let total: u64 = 0
+    for b in blocks {
+        assert b.minutes > 0
+        assert b.purpose.len() > 0
+        total += b.minutes.to_u64()
+    }
+    assert total == 15
+}
+
+test "strum_patterns exposes all five levels with expected patterns" {
+    let patterns = strum_patterns()
+    assert patterns.len() == 5
+    assert patterns[0].level == .L1AllDowns
+    assert patterns[0].time_sig == "4/4"
+    assert patterns[0].pattern == "D · D · D · D"
+    assert patterns[1].level == .L2DownUpEighths
+    assert patterns[1].time_sig == "4/4"
+    assert patterns[1].pattern == "D U D U D U D U"
+    assert patterns[2].level == .L3FolkDduUdu
+    assert patterns[2].time_sig == "4/4"
+    assert patterns[2].pattern == "D · D U · U D U"
+    assert patterns[2].ghost_strum
+    assert patterns[2].notes.contains("ghost")
+    assert patterns[3].level == .Waltz34
+    assert patterns[3].time_sig == "3/4"
+    assert patterns[3].beats_per_bar == 3
+    assert patterns[4].level == .Sway68
+    assert patterns[4].time_sig == "6/8"
+    assert patterns[4].beats_per_bar == 6
+    let ghost_count: u64 = 0
+    for p in patterns {
+        assert p.name.len() > 0
+        assert p.pattern.len() > 0
+        assert p.notes.len() > 0
+        assert p.beats_per_bar > 0
+        if p.ghost_strum {
+            ghost_count += 1
+        }
+    }
+    assert ghost_count == 1
+}
+
+test "posture_checklist has non-empty setup items" {
+    let items = posture_checklist()
+    assert items.len() == 8
+    for item in items {
+        assert !item.is_empty()
+    }
+}
+
+test "month1_lessons has all 28 days with four take days" {
+    let lessons = month1_lessons()
+    assert lessons.len() == 28
+    let take_count: u64 = 0
+    for i in 0..lessons.len() {
+        let expected_day: u8 = (i + 1).to_u8()
+        let expected_week: u8 = (i / 7).to_u8() + 1
+        assert lessons[i].day == expected_day
+        assert lessons[i].week == expected_week
+        assert lessons[i].title.len() > 0
+        assert lessons[i].theory_focus.len() > 0
+        assert lessons[i].drill_focus.len() > 0
+        assert lessons[i].song_lab_focus.len() > 0
+        assert lessons[i].exit_check.len() > 0
+        assert lessons[i].target_bpm >= 50
+        if lessons[i].is_take_day {
+            take_count += 1
+        }
+    }
+    assert take_count == 4
+    assert lessons[5].is_take_day
+    assert lessons[13].is_take_day
+    assert lessons[20].is_take_day
+    assert lessons[27].is_take_day
+    assert !lessons[0].is_take_day
+    assert !lessons[6].is_take_day
+    assert lessons[5].day == 6
+    assert lessons[13].day == 14
+    assert lessons[20].day == 21
+    assert lessons[27].day == 28
+}
+
+test "month1 introduces all eight open chords in course order" {
+    let lessons = month1_lessons()
+    let introduced: Vec<str> = []
+    for l in lessons {
+        for c in l.chords_introduced {
+            if !introduced.contains(c) {
+                introduced.push(c.clone())
+            }
+        }
+    }
+    assert introduced.len() == 8
+    assert introduced[0] == "A"
+    assert introduced[3] == "Em"
+    assert introduced[4] == "Am"
+    assert introduced[7] == "Dm"
+    assert std.text.join(introduced, ",") == "A,D,E,Em,Am,C,G,Dm"
+}
+
+test "lesson strum levels, tempo, and week themes progress across Month 1" {
+    let lessons = month1_lessons()
+    assert lessons[0].strum_level == .L1AllDowns
+    assert lessons[0].target_bpm == 50
+    assert lessons[11].strum_level == .L2DownUpEighths
+    assert lessons[11].target_bpm == 50
+    assert lessons[16].strum_level == .L3FolkDduUdu
+    assert lessons[16].target_bpm == 50
+    assert lessons[27].strum_level == .L3FolkDduUdu
+    assert lessons[27].target_bpm > lessons[0].target_bpm
+    assert lessons[22].title.contains("3/4")
+    assert lessons[22].title.contains("6/8")
+    assert lessons[22].theory_focus.contains("waltz")
+    assert lessons[22].theory_focus.contains("6/8")
+    assert lessons[0].chords_introduced.len() == 1
+    assert lessons[0].chords_introduced[0] == "A"
+    assert lessons[14].chords_introduced.len() == 1
+    assert lessons[14].chords_introduced[0] == "Dm"
+    assert lessons[27].chords_introduced.len() == 0
+}
+
+test "lesson_for_day returns Some for 1..=28 and None outside range" {
+    assert lesson_for_day(0).is_none()
+    assert lesson_for_day(29).is_none()
+    assert lesson_for_day(255).is_none()
+    let first_day: u8 = 1
+    let last_day: u8 = 28
+    for d in first_day..=last_day {
+        assert lesson_for_day(d).is_some()
+    }
+    if lesson_for_day(1) is .Some(l) {
+        assert l.day == 1
+        assert l.week == 1
+        assert l.title == "Setup, Tune & A"
+        assert l.strum_level == .L1AllDowns
+        assert !l.is_take_day
+    } else {
+        assert false
+    }
+    if lesson_for_day(17) is .Some(l) {
+        assert l.day == 17
+        assert l.week == 3
+        assert l.strum_level == .L3FolkDduUdu
+        assert l.title.contains("D DU UDU")
+    } else {
+        assert false
+    }
+    if lesson_for_day(28) is .Some(l) {
+        assert l.day == 28
+        assert l.week == 4
+        assert l.is_take_day
+        assert l.title == "Graduation"
+    } else {
+        assert false
+    }
+}

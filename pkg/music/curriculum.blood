@@ -1,0 +1,551 @@
+namespace fretcoach.music
+
+/// One timed block inside a daily practice session.
+@derive(Eq, Show)
+pub struct SessionBlock {
+    pub name: str
+    pub minutes: u8
+    pub purpose: str
+}
+
+/// Strumming level unlocked across the Month-1 course.
+@derive(Copy, Eq, Hash, Show)
+pub enum StrumLevel {
+    L1AllDowns
+    L2DownUpEighths
+    L3FolkDduUdu
+    Waltz34
+    Sway68
+}
+
+/// One strumming pattern with its counting grid and technique cue.
+/// `·` marks a silent slot (a ghost strum for `L3FolkDduUdu` on beat 3).
+@derive(Eq, Show)
+pub struct StrumPattern {
+    pub level: StrumLevel
+    pub name: str
+    pub time_sig: str
+    pub beats_per_bar: u8
+    pub pattern: str
+    pub ghost_strum: bool
+    pub notes: str
+}
+
+/// One day of the 28-day Month-1 course.
+@derive(Eq, Show)
+pub struct DailyLesson {
+    pub day: u8
+    pub week: u8
+    pub title: str
+    pub theory_focus: str
+    pub drill_focus: str
+    pub song_lab_focus: str
+    pub exit_check: str
+    pub is_take_day: bool
+    pub strum_level: StrumLevel
+    pub target_bpm: u64
+    pub chords_introduced: Vec<str>
+}
+
+/// Standard 30-minute session: 4 + 5 + 9 + 10 + 2 = 30 minutes.
+pub fn daily_30m_blocks() -> Vec<SessionBlock> {
+    [
+        SessionBlock {
+            name: "Tune"
+            minutes: 4
+            purpose: "Tune the guitar, check posture, and take three slow breaths."
+        },
+        SessionBlock {
+            name: "Theory"
+            minutes: 5
+            purpose: "Learn today's single theory or technique focus."
+        },
+        SessionBlock {
+            name: "Drills"
+            minutes: 9
+            purpose: "Run today's focused drills: OMC, roll-call, or strumming gym."
+        },
+        SessionBlock {
+            name: "Song Lab"
+            minutes: 10
+            purpose: "Apply today's skill to your chosen Song A."
+        },
+        SessionBlock {
+            name: "Close"
+            minutes: 2
+            purpose: "Name one win and one focus, stretch hands, and save mastery."
+        },
+    ]
+}
+
+/// 15-minute fingertip-saver mode: 2 + 4 + 7 + 2 = 15 minutes.
+pub fn daily_15m_fingertip_saver_blocks() -> Vec<SessionBlock> {
+    [
+        SessionBlock {
+            name: "Tune"
+            minutes: 2
+            purpose: "Quick tune and posture check."
+        },
+        SessionBlock {
+            name: "Hardest Drill"
+            minutes: 4
+            purpose: "Run only the hardest drill from today's plan."
+        },
+        SessionBlock {
+            name: "Song Lab"
+            minutes: 7
+            purpose: "Play the hardest 2-4 bars, then one full Song A run."
+        },
+        SessionBlock {
+            name: "Close"
+            minutes: 2
+            purpose: "One win, one focus, hand stretch, and save mastery."
+        },
+    ]
+}
+
+/// The five strumming patterns used across Month 1.
+pub fn strum_patterns() -> Vec<StrumPattern> {
+    [
+        StrumPattern {
+            level: .L1AllDowns
+            name: "L1 All-Downs"
+            time_sig: "4/4"
+            beats_per_bar: 4
+            pattern: "D · D · D · D"
+            ghost_strum: false
+            notes: "Four steady down-strums, one per beat. Count 1-2-3-4."
+        },
+        StrumPattern {
+            level: .L2DownUpEighths
+            name: "L2 Down-Up Eighths"
+            time_sig: "4/4"
+            beats_per_bar: 4
+            pattern: "D U D U D U D U"
+            ghost_strum: false
+            notes: "Down on the beat, light up on the & with a relaxed pendulum wrist."
+        },
+        StrumPattern {
+            level: .L3FolkDduUdu
+            name: "L3 Folk Strum"
+            time_sig: "4/4"
+            beats_per_bar: 4
+            pattern: "D · D U · U D U"
+            ghost_strum: true
+            notes: "D DU UDU: ghost strum silently on beat 3 while the hand keeps swinging."
+        },
+        StrumPattern {
+            level: .Waltz34
+            name: "Waltz 3/4"
+            time_sig: "3/4"
+            beats_per_bar: 3
+            pattern: "D · D · D U"
+            ghost_strum: false
+            notes: "Count 1-2-3-4-5-6 in eighths: down on 1, down on 2, down-up on 3."
+        },
+        StrumPattern {
+            level: .Sway68
+            name: "Sway 6/8"
+            time_sig: "6/8"
+            beats_per_bar: 6
+            pattern: "D · U D · U"
+            ghost_strum: false
+            notes: "Count 1-2-3, 4-5-6: down on 1 and 4, up on 3 and 6."
+        },
+    ]
+}
+
+/// Pre-session posture and setup checklist.
+pub fn posture_checklist() -> Vec<str> {
+    [
+        "Posture: sit tall with feet flat and shoulders relaxed.",
+        "Guitar: rest the body on your thigh with the neck angled slightly up.",
+        "Thumb: keep it behind the neck, not wrapped over the top.",
+        "Wrist: keep the fretting wrist straight and fingers curved.",
+        "Fingertips: press just behind the fret, not on the metal.",
+        "Strumming arm: swing from the wrist and keep the elbow relaxed.",
+        "Tuning: tune with the headstock tuner after the guitar settles.",
+        "Capo: clamp it square and firm just behind the fret before tuning.",
+    ]
+}
+
+/// All 28 daily lessons of the Month-1 course.
+pub fn month1_lessons() -> Vec<DailyLesson> {
+    [
+        DailyLesson {
+            day: 1
+            week: 1
+            title: "Setup, Tune & A"
+            theory_focus: "Posture, string names, chord box, A chord"
+            drill_focus: "Chord Perfect A + String Roll-Call (6 to 1)"
+            song_lab_focus: "Pick Song A and play a 4-bar groove on the tonic at 50 BPM"
+            exit_check: "Hold A cleanly, pass string roll-call 6 to 1, and keep a 4-bar down-strum groove at 50 BPM."
+            is_take_day: false
+            strum_level: .L1AllDowns
+            target_bpm: 50
+            chords_introduced: ["A"]
+        },
+        DailyLesson {
+            day: 2
+            week: 1
+            title: "D + A-D Anchor"
+            theory_focus: "D shape; index stays glued on string 3 fret 2; start string 4"
+            drill_focus: "One-Minute Changes A-D x3, D roll-call, air-changes"
+            song_lab_focus: "2-chord preview loop with all-downs at 50-60 BPM"
+            exit_check: "Switch A to D on the beat with the index anchored on string 3 fret 2 for 3 clean rounds."
+            is_take_day: false
+            strum_level: .L1AllDowns
+            target_bpm: 55
+            chords_introduced: ["D"]
+        },
+        DailyLesson {
+            day: 3
+            week: 1
+            title: "E + 1-4-5 in A"
+            theory_focus: "E shape; key and tonic; 1-4-5 in A = A-D-E"
+            drill_focus: "OMC D-E and A-E; 8 bars A-D-E-A at 60 BPM"
+            song_lab_focus: "Preview loop mapped to 1-4-5, 8 bars"
+            exit_check: "Play A-D-E-A for 8 bars at 60 BPM with clean E and count 1-4-5 in A."
+            is_take_day: false
+            strum_level: .L1AllDowns
+            target_bpm: 60
+            chords_introduced: ["E"]
+        },
+        DailyLesson {
+            day: 4
+            week: 1
+            title: "Em + Major vs Minor"
+            theory_focus: "Em shape (lift index from E); major vs minor ear check"
+            drill_focus: "OMC E-Em x3; A-Em and D-Em"
+            song_lab_focus: "Add Em into the Song A preview; 8 bars"
+            exit_check: "Switch E to Em cleanly and tell major from minor by ear."
+            is_take_day: false
+            strum_level: .L1AllDowns
+            target_bpm: 60
+            chords_introduced: ["Em"]
+        },
+        DailyLesson {
+            day: 5
+            week: 1
+            title: "Start-String Rule"
+            theory_focus: "Start-String Rule: 6 (E/Em/G), 5 (A/Am/C), 4 (D/Dm)"
+            drill_focus: "Weakest OMC x3; 16-bar non-stop A-D-E-A"
+            song_lab_focus: "Full 8-16 bar preview with count-in"
+            exit_check: "Name the start string for every learned chord and finish 16 non-stop bars of A-D-E-A."
+            is_take_day: false
+            strum_level: .L1AllDowns
+            target_bpm: 60
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 6
+            week: 1
+            title: "Song Day 1"
+            theory_focus: "Song sections and counting bars"
+            drill_focus: "4-chord roulette + weakest OMC x2"
+            song_lab_focus: "Loop 4 to 8 bars and save the Day 6 WAV take"
+            exit_check: "Record the Day 6 take: 8 bars of Song A preview, no stop, count-in included."
+            is_take_day: true
+            strum_level: .L1AllDowns
+            target_bpm: 60
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 7
+            week: 1
+            title: "Review & Rest"
+            theory_focus: "No-diagram recall of A, D, E, Em"
+            drill_focus: "One-Minute Changes benchmark"
+            song_lab_focus: "Song A preview plus 3 minutes of fun play"
+            exit_check: "Recall A, D, E, and Em without diagrams and match or beat your Day 2 OMC benchmark."
+            is_take_day: false
+            strum_level: .L1AllDowns
+            target_bpm: 60
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 8
+            week: 2
+            title: "Am + A-Am"
+            theory_focus: "Am shape; only one note moves from A (C# to C)"
+            drill_focus: "OMC A-Am x3; Am roll-call; 8-bar loop"
+            song_lab_focus: "Open the real Song A chart and practice Am bars"
+            exit_check: "Switch A to Am cleanly and play the Am bars in the real Song A chart."
+            is_take_day: false
+            strum_level: .L1AllDowns
+            target_bpm: 60
+            chords_introduced: ["Am"]
+        },
+        DailyLesson {
+            day: 9
+            week: 2
+            title: "C + C-Am Anchor"
+            theory_focus: "C shape: stretch, don't squeeze; clear high e"
+            drill_focus: "OMC Am-C x3 (2 fingers glued); C-Am loop"
+            song_lab_focus: "Add C in the Song A real chart; 8-bar loop"
+            exit_check: "Switch Am to C with two fingers glued and let the high e ring clearly."
+            is_take_day: false
+            strum_level: .L1AllDowns
+            target_bpm: 60
+            chords_introduced: ["C"]
+        },
+        DailyLesson {
+            day: 10
+            week: 2
+            title: "G + Air Changes"
+            theory_focus: "3-finger G; hover shape before landing"
+            drill_focus: "G roll-call; 10x G-C air changes; OMC G-C"
+            song_lab_focus: "Play real G/C/Em bars in Song A; hardest 4 bars"
+            exit_check: "Land 3-finger G cleanly from air changes and hold 60 BPM G-C changes."
+            is_take_day: false
+            strum_level: .L1AllDowns
+            target_bpm: 60
+            chords_introduced: ["G"]
+        },
+        DailyLesson {
+            day: 11
+            week: 2
+            title: "3 Iconic Progressions"
+            theory_focus: "Key of G: G-C-D, G-D-Em-C, Em-C-G-D"
+            drill_focus: "3 minutes each progression at 60 BPM all-downs"
+            song_lab_focus: "Match the Song A progression and loop 8 bars"
+            exit_check: "Play G-C-D, G-D-Em-C, and Em-C-G-D at 60 BPM with all-downs."
+            is_take_day: false
+            strum_level: .L1AllDowns
+            target_bpm: 60
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 12
+            week: 2
+            title: "Up-Strum Engine"
+            theory_focus: "Pendulum wrist: down on beats, light up on the &"
+            drill_focus: "Muted DUDUDUDU, then G, then G-D-Em-C at 50 BPM"
+            song_lab_focus: "Test down-ups on one 4-bar section"
+            exit_check: "Play muted DUDUDUDU then G-D-Em-C at 50 BPM with a relaxed pendulum wrist."
+            is_take_day: false
+            strum_level: .L2DownUpEighths
+            target_bpm: 50
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 13
+            week: 2
+            title: "Song Integration"
+            theory_focus: "Spot the hardest chord change in Song A"
+            drill_focus: "Air changes, Wait Mode, 50 to 60 to 70%, OMC"
+            song_lab_focus: "Play Song A halves plus one no-stop run"
+            exit_check: "Play both Song A halves and one no-stop run at 70% tempo."
+            is_take_day: false
+            strum_level: .L2DownUpEighths
+            target_bpm: 70
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 14
+            week: 2
+            title: "Song Day 2"
+            theory_focus: "Recall 7 chords and Key of G numbers"
+            drill_focus: "3 weakest OMCs + one clean 1-5-6-4 round"
+            song_lab_focus: "Save the Day 14 take and compare vs Day 6"
+            exit_check: "Record the Day 14 take: 3 weakest OMCs clean plus 1-5-6-4 rounds; compare to Day 6."
+            is_take_day: true
+            strum_level: .L2DownUpEighths
+            target_bpm: 70
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 15
+            week: 3
+            title: "Dm + D-Dm"
+            theory_focus: "Dm shape; ring finger glued on string 2 fret 3"
+            drill_focus: "Dm roll-call; OMC D-Dm x3; Dm-Am loop"
+            song_lab_focus: "Isolate Dm bars in Song A"
+            exit_check: "Hold Dm with the ring finger anchored and switch D to Dm cleanly."
+            is_take_day: false
+            strum_level: .L2DownUpEighths
+            target_bpm: 60
+            chords_introduced: ["Dm"]
+        },
+        DailyLesson {
+            day: 16
+            week: 3
+            title: "8-Chord Recall"
+            theory_focus: "Hide diagrams and recall all 8 chords from memory"
+            drill_focus: "8-chord roulette + 3 weakest OMCs"
+            song_lab_focus: "Song A 8-bar loops; flag the hardest 2 bars"
+            exit_check: "Recall all 8 open chords from memory and flag Song A's hardest 2 bars."
+            is_take_day: false
+            strum_level: .L2DownUpEighths
+            target_bpm: 65
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 17
+            week: 3
+            title: "D DU UDU Folk Strum"
+            theory_focus: "D DU UDU folk strum: ghost strum silently on beat 3"
+            drill_focus: "3 bars muted, 3 bars on G, 3 bars G-C at 50 BPM"
+            song_lab_focus: "Test the folk strum on the Song A opening loop"
+            exit_check: "Play 3 bars muted, 3 on G, and 3 G-C with D DU UDU at 50 BPM, ghost strum on beat 3."
+            is_take_day: false
+            strum_level: .L3FolkDduUdu
+            target_bpm: 50
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 18
+            week: 3
+            title: "Pattern + Changes"
+            theory_focus: "Lift fingers on the final & while the wrist keeps moving"
+            drill_focus: "G-D-Em-C with D DU UDU at 50 to 60 BPM"
+            song_lab_focus: "Song A 8-bar loop with the full folk strum"
+            exit_check: "Play G-D-Em-C with D DU UDU at 60 BPM, lifting fingers on the final up."
+            is_take_day: false
+            strum_level: .L3FolkDduUdu
+            target_bpm: 60
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 19
+            week: 3
+            title: "NNS + Capo Lab"
+            theory_focus: "NNS + capo: the capo is a movable nut (G shapes at capo 0, 2, 5)"
+            drill_focus: "Play 1-5-6-4 at three capo frets and take the capo quiz"
+            song_lab_focus: "Lock Song A capo and voice key; play 8 bars"
+            exit_check: "Play 1-5-6-4 in G shapes at capo 0, 2, and 5 and pass the capo quiz."
+            is_take_day: false
+            strum_level: .L3FolkDduUdu
+            target_bpm: 60
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 20
+            week: 3
+            title: "Adaptation Lab"
+            theory_focus: "Adaptation Lab: shapes vs sounding chords"
+            drill_focus: "Hardest 2 bars: Wait Mode then 50-60-70%"
+            song_lab_focus: "Song A halves plus full run with capo"
+            exit_check: "Run both Song A halves and a full run with the locked capo and voice key."
+            is_take_day: false
+            strum_level: .L3FolkDduUdu
+            target_bpm: 60
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 21
+            week: 3
+            title: "Song Day 3"
+            theory_focus: "8 chords and the capo formula check"
+            drill_focus: "16-bar endurance on G-D-Em-C at 60 BPM"
+            song_lab_focus: "Full run with capo and folk strum; save the Day 21 take"
+            exit_check: "Record the Day 21 take: full Song A with capo and folk strum at 60 BPM."
+            is_take_day: true
+            strum_level: .L3FolkDduUdu
+            target_bpm: 60
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 22
+            week: 4
+            title: "8-Chord Mastery"
+            theory_focus: "Self-diagnose buzz and mutes without diagrams"
+            drill_focus: "8-chord roulette at 60 + 4 weakest OMCs"
+            song_lab_focus: "Hardest transition, two clean loops, then full run"
+            exit_check: "Self-diagnose any buzz or mute and play the hardest transition plus a full run."
+            is_take_day: false
+            strum_level: .L3FolkDduUdu
+            target_bpm: 60
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 23
+            week: 4
+            title: "Tempo + 3/4 & 6/8"
+            theory_focus: "Tempo plus feel 3/4 waltz and 6/8 sway exposure"
+            drill_focus: "1-4-5 at 80; 1-5-6-4 and 6-4-1-5 D DU UDU at 60-70"
+            song_lab_focus: "Full Song A run at 65-75% tempo"
+            exit_check: "Feel 3/4 waltz and 6/8 sway, then run Song A at 65-75% tempo."
+            is_take_day: false
+            strum_level: .L3FolkDduUdu
+            target_bpm: 72
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 24
+            week: 4
+            title: "Song Polish"
+            theory_focus: "Pick strum level L1/L2/L3 so the groove never breaks"
+            drill_focus: "Hardest 4 bars ladder at 50, 60, and 70%"
+            song_lab_focus: "Full no-stop Song A at 70-85%"
+            exit_check: "Choose the strum level that never breaks groove and finish a no-stop Song A at 70-85%."
+            is_take_day: false
+            strum_level: .L3FolkDduUdu
+            target_bpm: 76
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 25
+            week: 4
+            title: "Mock Performance"
+            theory_focus: "Keep strumming through mistakes"
+            drill_focus: "Warm-up + hardest bars + mock recording"
+            song_lab_focus: "Listen back, pick 1 fix, re-run cleanly"
+            exit_check: "Keep strumming through mistakes, record a mock performance, and re-run with one fix."
+            is_take_day: false
+            strum_level: .L3FolkDduUdu
+            target_bpm: 80
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 26
+            week: 4
+            title: "Voice Key + Song B"
+            theory_focus: "Voice key: shift the capo to match your singing voice"
+            drill_focus: "Number-call with capo shift + weakest OMC"
+            song_lab_focus: "Song A in voice key plus preview Song B"
+            exit_check: "Shift the capo to your voice key, play Song A there, and preview Song B."
+            is_take_day: false
+            strum_level: .L3FolkDduUdu
+            target_bpm: 80
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 27
+            week: 4
+            title: "Integration"
+            theory_focus: "10-question theory, chord, and capo review"
+            drill_focus: "3 weakest due skills + 16-bar medley"
+            song_lab_focus: "Full Song A run plus fun play"
+            exit_check: "Pass the 10-question theory and capo review and play a 16-bar medley."
+            is_take_day: false
+            strum_level: .L3FolkDduUdu
+            target_bpm: 80
+            chords_introduced: []
+        },
+        DailyLesson {
+            day: 28
+            week: 4
+            title: "Graduation"
+            theory_focus: "Month 2 preview: F chord, fingerstyle, riffs"
+            drill_focus: "Final 8-chord roulette + OMC personal bests"
+            song_lab_focus: "Save the Graduation Take and compare Days 6, 14, 21, 28"
+            exit_check: "Record the Graduation Take and compare Days 6, 14, 21, and 28."
+            is_take_day: true
+            strum_level: .L3FolkDduUdu
+            target_bpm: 84
+            chords_introduced: []
+        },
+    ]
+}
+
+/// Looks up the Month-1 lesson for `day` (`1..=28`), or `.None` outside that range.
+pub fn lesson_for_day(day: u8) -> Option<DailyLesson> {
+    let lessons = month1_lessons()
+    for l in move lessons {
+        if l.day == day {
+            return .Some(l)
+        }
+    }
+    .None
+}

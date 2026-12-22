@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blood's pkg/audio — Karplus-Strong &amp; Studio Audio Guide</title>
+  <style>
+    :root {
+      --bg: #faf8f4;
+      --surface: #ffffff;
+      --surface-alt: #f3efe8;
+      --border: #e5ded3;
+      --border-strong: #cfc5b5;
+      --text: #1c1917;
+      --text-muted: #57534e;
+      --accent: #b91c1c;
+      --accent-soft: #fef2f2;
+      --accent-dark: #991b1b;
+      --amber: #c2591a;
+      --amber-soft: #fdf0e6;
+      --green: #15803d;
+      --green-soft: #ecfdf5;
+      --blue: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --shadow: 0 1px 3px rgba(28, 25, 23, 0.06), 0 4px 14px rgba(28, 25, 23, 0.04);
+      --radius: 14px;
+      --radius-sm: 9px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    [data-theme="dark"] {
+      --bg: #131110;
+      --surface: #1d1a18;
+      --surface-alt: #27221f;
+      --border: #352e29;
+      --border-strong: #4b423b;
+      --text: #f5f0eb;
+      --text-muted: #a89f96;
+      --accent: #ef4444;
+      --accent-soft: rgba(239, 68, 68, 0.14);
+      --accent-dark: #fca5a5;
+      --amber: #fb923c;
+      --amber-soft: rgba(251, 146, 60, 0.14);
+      --green: #4ade80;
+      --green-soft: rgba(74, 222, 128, 0.12);
+      --blue: #60a5fa;
+      --blue-soft: rgba(96, 165, 250, 0.13);
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.62;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner { max-width: 1100px; margin: 0 auto; padding: 14px 24px 0; }
+    .brand-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo-badge {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: linear-gradient(135deg, #c2591a, #991b1b);
+      color: #fff; display: grid; place-items: center; font-size: 19px; flex-shrink: 0;
+      box-shadow: 0 3px 10px rgba(185, 28, 28, 0.28);
+    }
+    .brand h1 { font-size: 18px; margin: 0; letter-spacing: -0.02em; line-height: 1.2; }
+    .brand p { font-size: 12.5px; margin: 2px 0 0; color: var(--text-muted); }
+
+    .theme-btn {
+      cursor: pointer; border: 1px solid var(--border); background: var(--surface);
+      color: var(--text); padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .theme-btn:hover { background: var(--surface-alt); border-color: var(--border-strong); }
+
+    .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab-btn {
+      appearance: none; border: none; background: transparent; color: var(--text-muted);
+      font-family: var(--sans); font-size: 13.5px; font-weight: 600; padding: 10px 14px 12px;
+      cursor: pointer; border-bottom: 2.5px solid transparent; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 72px; }
+    .tab-panel { display: none; animation: fadeIn 0.2s ease; }
+    .tab-panel.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .section-hero { margin-bottom: 22px; }
+    .section-hero h2 { font-size: 26px; letter-spacing: -0.025em; margin: 0 0 8px; }
+    .section-hero p { margin: 0; font-size: 15.5px; color: var(--text-muted); max-width: 800px; }
+
+    .grid { display: grid; gap: 16px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow);
+    }
+    .card-soft {
+      background: var(--surface-alt); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px 18px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 16.5px; letter-spacing: -0.015em; }
+    .card h4 { margin: 0 0 6px; font-size: 14.5px; }
+    .card p { margin: 0 0 10px; font-size: 14.2px; color: var(--text-muted); }
+    .card p:last-child { margin-bottom: 0; }
+    .card ul { margin: 8px 0 0; padding-left: 18px; font-size: 14px; color: var(--text-muted); }
+    .card li { margin-bottom: 6px; }
+    .card li strong { color: var(--text); }
+
+    .spacer { height: 20px; }
+
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 6px;
+      font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+    }
+    .badge.green { background: var(--green-soft); color: var(--green); }
+    .badge.amber { background: var(--amber-soft); color: var(--amber); }
+    .badge.blood { background: var(--accent-soft); color: var(--accent-dark); }
+    .badge.blue  { background: var(--blue-soft);  color: var(--blue); }
+
+    .callout {
+      border-radius: var(--radius); padding: 16px 20px; border: 1px solid var(--border);
+      display: flex; gap: 14px; align-items: flex-start;
+    }
+    .callout.green { background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 28%, transparent); }
+    .callout.amber { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 30%, transparent); }
+    .callout.blue  { background: var(--blue-soft);  border-color: color-mix(in srgb, var(--blue) 28%, transparent); }
+    .callout-icon { font-size: 20px; line-height: 1.2; flex-shrink: 0; }
+    .callout-body h4 { margin: 0 0 4px; font-size: 14.8px; color: var(--text); }
+    .callout-body p { margin: 0; font-size: 13.8px; color: var(--text-muted); }
+
+    code {
+      font-family: var(--mono); font-size: 12.5px; background: var(--surface-alt);
+      border: 1px solid var(--border); padding: 1px 5px; border-radius: 5px; color: var(--text);
+    }
+
+    details {
+      background: var(--surface-alt); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 12px 16px; margin-top: 14px;
+    }
+    summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--accent-dark); user-select: none; }
+    details[open] summary { margin-bottom: 8px; }
+    details p, details li { font-size: 13.4px; color: var(--text-muted); }
+
+    /* Interactive Karplus-Strong Demo */
+    .synth-panel {
+      background: linear-gradient(135deg, var(--surface) 0%, var(--surface-alt) 100%);
+      border: 1.5px solid color-mix(in srgb, var(--amber) 45%, var(--border));
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      box-shadow: var(--shadow);
+    }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .play-btn {
+      cursor: pointer; border: 1px solid var(--border-strong); background: var(--surface);
+      color: var(--text); padding: 8px 14px; border-radius: 10px; font-weight: 700;
+      font-size: 13.5px; transition: all 0.12s;
+    }
+    .play-btn:hover { border-color: var(--amber); background: var(--amber-soft); color: var(--amber); transform: translateY(-1px); }
+    .play-btn.chord { background: var(--amber); border-color: var(--amber); color: #fff; }
+    .play-btn.chord:hover { filter: brightness(1.08); color: #fff; }
+
+    .sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 14px; }
+    .slider-item label { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 700; margin-bottom: 4px; }
+    .slider-item span { color: var(--text-muted); font-weight: 500; }
+    .slider-item input[type="range"] { width: 100%; accent-color: var(--amber); }
+
+    .step-num {
+      width: 28px; height: 28px; border-radius: 8px; background: var(--accent-soft);
+      color: var(--accent-dark); font-weight: 800; font-size: 14px; display: inline-grid;
+      place-items: center; margin-right: 8px;
+    }
+
+    .table-wrap {
+      overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius);
+      background: var(--surface); box-shadow: var(--shadow);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.8px; }
+    th, td { text-align: left; padding: 12px 15px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th {
+      background: var(--surface-alt); font-weight: 700; font-size: 12px;
+      text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted);
+    }
+    tr:last-child td { border-bottom: none; }
+    td strong { color: var(--text); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-row">
+        <div class="brand">
+          <div class="logo-badge">🎵</div>
+          <div>
+            <h1>Inside Blood's <code>pkg/audio</code> — Plain-English Guide</h1>
+            <p>How Karplus-Strong Guitar Synthesis Works + Every Audio Tool Blood Ships Out of the Box</p>
+          </div>
+        </div>
+        <button class="theme-btn" id="themeToggle" type="button">🌙 Dark</button>
+      </div>
+
+      <nav class="tabs" role="tablist">
+        <button class="tab-btn active" role="tab" data-tab="ks">1. Karplus-Strong (Try It Live!)</button>
+        <button class="tab-btn" role="tab" data-tab="listening">2. Listening: Tuner &amp; Chords</button>
+        <button class="tab-btn" role="tab" data-tab="time">3. Slowing Down Songs</button>
+        <button class="tab-btn" role="tab" data-tab="studio">4. Synths, Backing Band &amp; WAV</button>
+        <button class="tab-btn" role="tab" data-tab="missing">5. What's Missing (Live Mic/Speakers)</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- ==================== TAB 1: KARPLUS-STRONG ==================== -->
+    <section id="tab-ks" class="tab-panel active">
+      <div class="section-hero">
+        <h2>Karplus-Strong: How ~100 Lines of Math Sounds Like a Real Plucked Guitar</h2>
+        <p>
+          Instead of storing giant gigabytes of recorded guitar notes, <strong>Karplus-Strong</strong> simulates the actual physics of a vibrating guitar string in real time — using nothing more than a tiny burst of noise and a tiny echo loop.
+        </p>
+      </div>
+
+      <!-- LIVE INTERACTIVE PLAYGROUND -->
+      <div class="synth-panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h3 style="margin:0;">🎸 Hear Karplus-Strong Live Right Now (Pure Math — Zero Audio Files!)</h3>
+          <span class="badge amber">Same algorithm as Blood's PluckVoice</span>
+        </div>
+        <p style="font-size:13.5px; color:var(--text-muted); margin:6px 0 0;">
+          Click any open string or strum a Month-1 chord, then drag the sliders to hear the exact knobs Blood's <code>PluckVoice</code> gives you:
+        </p>
+
+        <div class="btn-row">
+          <button class="play-btn" data-freq="82.41">6 · Low E</button>
+          <button class="play-btn" data-freq="110.00">5 · A</button>
+          <button class="play-btn" data-freq="146.83">4 · D</button>
+          <button class="play-btn" data-freq="196.00">3 · G</button>
+          <button class="play-btn" data-freq="246.94">2 · B</button>
+          <button class="play-btn" data-freq="329.63">1 · High e</button>
+        </div>
+
+        <div class="btn-row">
+          <button class="play-btn chord" data-chord="G">Strum G Major</button>
+          <button class="play-btn chord" data-chord="C">Strum C Major</button>
+          <button class="play-btn chord" data-chord="D">Strum D Major</button>
+          <button class="play-btn chord" data-chord="Em">Strum E Minor</button>
+          <button class="play-btn chord" data-chord="A">Strum A Major</button>
+        </div>
+
+        <div class="sliders">
+          <div class="slider-item">
+            <label>Damping <span id="dampVal">Open Ring (0.15)</span></label>
+            <input type="range" id="dampSlider" min="0" max="1" step="0.05" value="0.15" />
+          </div>
+          <div class="slider-item">
+            <label>Pick Position <span id="pickVal">Near Soundhole (0.28)</span></label>
+            <input type="range" id="pickSlider" min="0.06" max="0.50" step="0.02" value="0.28" />
+          </div>
+          <div class="slider-item">
+            <label>Brightness <span id="brightVal">Steel Acoustic (0.78)</span></label>
+            <input type="range" id="brightSlider" min="0.1" max="1" step="0.05" value="0.78" />
+          </div>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <!-- 3-STEP PLAIN ENGLISH EXPLANATION -->
+      <div class="grid grid-3">
+        <div class="card">
+          <h3><span class="step-num">1</span>The "Pluck" (Noise Burst)</h3>
+          <p>
+            When you pluck a real string, the pick snaps it with a chaotic splash of every frequency at once. Karplus-Strong copies this by filling a tiny circular memory buffer with random static (shaped by your <strong>Brightness</strong> knob).
+          </p>
+        </div>
+
+        <div class="card">
+          <h3><span class="step-num">2</span>The "String Length" (Pitch)</h3>
+          <p>
+            The size of that loop sets the musical note. A long loop (~582 samples) takes longer to repeat, giving a deep <strong>Low E (82 Hz)</strong>. A short loop (~145 samples) repeats fast, giving a bright <strong>High e (330 Hz)</strong> — just like pressing a fret shortens the string!
+          </p>
+        </div>
+
+        <div class="card">
+          <h3><span class="step-num">3</span>The "Ring &amp; Fade" (Smoothing)</h3>
+          <p>
+            Every time the wave completes a lap, we gently average neighboring samples together. Sharp jagged highs smooth out quickly while smooth low waves ring on — <strong>exactly</strong> how a real acoustic guitar string decays!
+          </p>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="card">
+        <h3>Why Blood's Built-In <code>PluckVoice</code> Is Extra Special for FretCoach</h3>
+        <ul>
+          <li><strong>Dead-on tuning (&lt; 0.2 cents):</strong> Basic Karplus-Strong gets slightly out of tune on high frets because buffer sizes must be whole numbers. Blood's version uses fractional-delay tuning so every fret stays dead-on in tune — safe to train your ear against!</li>
+          <li><strong>Three realistic guitar knobs:</strong> <code>damping</code> (0 = ring out, 1 = palm mute), <code>pick_pos</code> (pluck near the bridge for twang vs. over the soundhole for warmth), and <code>bright</code> (nylon vs. steel-string Fender).</li>
+          <li><strong>Zero memory allocations during sound:</strong> Tagged with <code>@budget(max_heap_allocs: 0)</code> so it never hiccups or crackles while playing backing chords or "Play It For Me" examples.</li>
+          <li><strong>Why this rocks for your Guitar Tutor:</strong> You can click <em>"Hear how this C chord should sound"</em> or play along with a guitar backing track at 55 BPM, 72 BPM, or 100 BPM — generated on the fly with zero bulky sample packs!</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: LISTENING ==================== -->
+    <section id="tab-listening" class="tab-panel">
+      <div class="section-hero">
+        <h2>The "Ears" Inside Blood's <code>pkg/audio</code></h2>
+        <p>
+          Blood doesn't just <em>make</em> sound — it ships the exact building blocks we need to <strong>listen</strong> to your acoustic-electric Fender cleanly.
+        </p>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <span class="badge green">Built-In · Pitch Tracking</span>
+          <h3 style="margin-top:8px;"><code>YinDetector</code> — Instant Guided Tuner &amp; String Roll-Call</h3>
+          <p>
+            <strong>Plain English:</strong> YIN is one of the gold-standard algorithms for finding the exact musical pitch of a single note (like one guitar string). Unlike basic spectrum tools that get blurry on deep bass strings, YIN locks onto your Low E (82.4 Hz) down to fractions of a cent.
+          </p>
+          <p><strong>How FretCoach uses it:</strong> Powers your 4-minute startup tuner (telling you "A string is 8¢ flat") AND our <strong>String Roll-Call</strong> check ("pluck strings 5→1 one by one so I can pinpoint which finger is muting the B string").</p>
+        </div>
+
+        <div class="card">
+          <span class="badge blue">Built-In · Spectrum Math</span>
+          <h3 style="margin-top:8px;">Radix-2 <code>FFT</code> + Hann Window — Onsets &amp; Chords</h3>
+          <p>
+            <strong>Plain English:</strong> FFT ("Fast Fourier Transform") acts like a prism for sound — taking a messy guitar strum and splitting it into a rainbow of individual frequencies.
+          </p>
+          <p><strong>How FretCoach uses it:</strong></p>
+          <ul>
+            <li><strong>Strum timing:</strong> Spots the sudden flash of energy the exact millisecond your pick hits the strings.</li>
+            <li><strong>Chord matching:</strong> Folds those frequencies into the 12 musical notes (C, C#, D... B) to verify whether your strum matches the expected chord!</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="badge amber">Built-In · Live Buffering</span>
+          <h3 style="margin-top:8px;">Zero-Alloc <code>Ring</code> Buffer &amp; Level Meters</h3>
+          <p>
+            <strong>Plain English:</strong> A conveyor belt for incoming audio samples. Your Fender's microphone or 1/4" pickup drops audio onto one end while our tuner &amp; chord detector read from the other end — fixed size, never allocates memory, never drops beats.
+          </p>
+          <p>Also includes <code>measure_chunk</code> / <code>level_db</code> for your live volume meter and noise gate (so room air conditioning doesn't trigger false strums).</p>
+        </div>
+
+        <div class="card">
+          <span class="badge blood">Built-In · Timing &amp; Harmony</span>
+          <h3 style="margin-top:8px;"><code>harmony</code>, <code>groove</code> &amp; <code>measure_transient_offset_s</code></h3>
+          <p>
+            <strong>Plain English:</strong> Helpers that already understand musical scales, beat grids, and measuring exactly how many milliseconds early or late a sharp attack (like a guitar strum!) landed relative to the beat.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: SLOWING DOWN SONGS ==================== -->
+    <section id="tab-time" class="tab-panel">
+      <div class="section-hero">
+        <h2>Slow Down Real Songs Without Making Them Sound Like Chipmunks</h2>
+        <p>
+          Usually, if you slow an MP3 down to 60% speed, the pitch drops way down and your guitar sounds completely out of tune with it. Blood's <code>pkg/audio</code> already ships the studio trick that fixes this!
+        </p>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <span class="badge green">Built-In · Time Stretch</span>
+          <h3 style="margin-top:8px;"><code>phase_vocoder_stretch</code> — Practice Slow, Stay In Tune</h3>
+          <p>
+            <strong>Plain English:</strong> Slices a recorded song into tiny overlapping snapshots, stretches out the spacing between snapshots so the song plays slower (say 65% speed), and carefully aligns the sound waves so they don't sound robotic or out of tune.
+          </p>
+          <p><strong>What this unlocks for FretCoach (V2 Song Lab):</strong> Drop in a real WAV/MP3 of your favorite song, slow the chorus down to 60% while keeping your Fender in standard tuning, and loop the tricky 4 bars until your fingers lock in!</p>
+        </div>
+
+        <div class="card">
+          <span class="badge blue">Built-In · Key Shift &amp; Resampling</span>
+          <h3 style="margin-top:8px;"><code>phase_vocoder_pitch_shift</code> &amp; <code>MonoResampler</code></h3>
+          <ul>
+            <li><strong>Pitch Shift without changing tempo:</strong> Want to sing along to a song that's slightly too high for your voice? Shift the backing track down 2 semitones without slowing it down.</li>
+            <li><strong>High-quality Resampler (<code>MonoResampler</code>):</strong> Your Mac records at 48,000 samples/sec, while ML models like Spotify's Basic Pitch expect 22,050 samples/sec. Blood's built-in Blackman-sinc resampler converts between them cleanly without distortion.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: STUDIO & BACKING BAND ==================== -->
+    <section id="tab-studio" class="tab-panel">
+      <div class="section-hero">
+        <h2>Everything Else Packed Into Blood's <code>pkg/audio</code></h2>
+        <p>
+          Whoever built Blood's audio package basically built a miniature pocket recording studio in pure Blood. Here is the whole toolkit mapped to what's useful for FretCoach vs. cool extras.
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Piece in <code>pkg/audio</code></th>
+              <th>What It Is (Plain English)</th>
+              <th>Useful for FretCoach?</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong><code>PluckVoice</code></strong></td>
+              <td>Physical Karplus-Strong plucked string synth (guitar/nylon/bass)</td>
+              <td><span class="badge green">Core</span> "Play It For Me" chord demos &amp; backing guitar</td>
+            </tr>
+            <tr>
+              <td><strong><code>YinDetector</code></strong></td>
+              <td>Precision single-note pitch detector</td>
+              <td><span class="badge green">Core</span> Guided 6-string tuner &amp; String Roll-Call</td>
+            </tr>
+            <tr>
+              <td><strong><code>FFT</code> + <code>Ring</code> + <code>level_db</code></strong></td>
+              <td>Frequency splitter, circular audio buffer, volume meter</td>
+              <td><span class="badge green">Core</span> Strum detection, chord matching, live input meter</td>
+            </tr>
+            <tr>
+              <td><strong><code>drums</code> / <code>CinemaDrum</code> / <code>Score</code></strong></td>
+              <td>Synthesized drums &amp; declarative beat/loop sequencer</td>
+              <td><span class="badge green">Core</span> Crisp metronome clicks &amp; jam-along drum beats</td>
+            </tr>
+            <tr>
+              <td><strong><code>encode_wav</code> / <code>decode_wav</code></strong></td>
+              <td>Reads &amp; writes studio WAV files (16/24/32-bit)</td>
+              <td><span class="badge green">Core</span> Save your Day 6, 14, 21 &amp; 28 progress takes!</td>
+            </tr>
+            <tr>
+              <td><strong><code>phase_vocoder_stretch</code></strong></td>
+              <td>Slow down or speed up audio while keeping original pitch</td>
+              <td><span class="badge blue">V2 Superpower</span> Play along with real songs at 60–90% speed</td>
+            </tr>
+            <tr>
+              <td><strong><code>AnalogPolySynth</code>, <code>FmVoice</code>, <code>FormantFilter</code>, <code>ReeseBass</code>, <code>ChipOsc</code></strong></td>
+              <td>Virtual analog pads (Moog/Juno), FM keys, choir, bass, 8-bit chiptune</td>
+              <td><span class="badge amber">Bonus</span> Fun warm backing pads or basslines behind your chords</td>
+            </tr>
+            <tr>
+              <td><strong>Reverb, Chorus, Tape Saturation, Filters, Limiter</strong></td>
+              <td>Studio polish effects &amp; anti-clipping safety limiter</td>
+              <td><span class="badge blue">Nice Touch</span> Makes your backing band &amp; recorded takes sound warm and never clip</td>
+            </tr>
+            <tr>
+              <td><strong><code>verify</code> (LUFS, click/seam QA)</strong></td>
+              <td>Automated audio quality checker (checks for clicks, pops, loudness)</td>
+              <td><span class="badge blue">Testing</span> Automatically ensures our generated backing loops never click!</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: WHAT'S MISSING ==================== -->
+    <section id="tab-missing" class="tab-panel">
+      <div class="section-hero">
+        <h2>The One Thing <code>pkg/audio</code> Does NOT Do (And How We Bridge It)</h2>
+        <p>
+          Being crystal clear here avoids surprises later: Blood's <code>pkg/audio</code> is a <strong>pure math &amp; sound-processing brain</strong> — it does not talk directly to your Mac's microphone, Fender USB interface, or speakers yet.
+        </p>
+      </div>
+
+      <div class="callout amber">
+        <div class="callout-icon">🔌</div>
+        <div class="callout-body">
+          <h4>Think of it like a chef vs. the delivery truck</h4>
+          <p>
+            <strong>Blood's <code>pkg/audio</code> is the Michelin-star chef:</strong> give it raw audio numbers and it tunes, detects strums, stretches tempo, synthesizes realistic guitars, and writes spotless WAV files with zero glitches.<br/>
+            <strong>macOS CoreAudio is the delivery truck:</strong> it physically grabs audio from your Mac mic (or Fender 1/4" USB interface) and delivers finished audio to your headphones/speakers.
+          </p>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>If we build 100% in Blood</h3>
+          <p>
+            We write one small (~120-line) macOS C file using Apple's built-in <code>AudioToolbox</code> framework and link it into Blood via <code>extern service</code>. That tiny bridge simply:
+          </p>
+          <ul>
+            <li>Hands incoming mic/Fender samples into Blood's <code>Ring</code> buffer.</li>
+            <li>Pulls outgoing metronome + <code>PluckVoice</code> samples out to your headphones.</li>
+          </ul>
+          <p>Once those 120 lines exist, 100% of the interesting audio math stays cleanly inside Blood!</p>
+        </div>
+
+        <div class="card">
+          <h3>If we use Rune (Rust) or Hybrid</h3>
+          <p>
+            Rune's <code>rune-media-av</code> (and Rust's <code>cpal</code>) already have that macOS CoreAudio delivery truck pre-wired out of the box — and if we ever do the Hybrid approach, Rune handles the hardware mic/speakers while Blood's <code>pkg/audio</code> runs the DSP brain inside a compiled static library!
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Tabs
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const tabPanels = document.querySelectorAll('.tab-panel');
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.tab;
+        tabBtns.forEach(b => b.classList.toggle('active', b === btn));
+        tabPanels.forEach(p => p.classList.toggle('active', p.id === 'tab-' + id));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+
+    // Theme
+    const themeBtn = document.getElementById('themeToggle');
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+      themeBtn.textContent = '☀️ Light';
+    }
+    themeBtn.addEventListener('click', () => {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      themeBtn.textContent = isDark ? '🌙 Dark' : '☀️ Light';
+    });
+
+    // Live Web Audio Karplus-Strong Synth (mirrors Blood's PluckVoice!)
+    let audioCtx = null;
+    function getCtx() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    const dampSlider = document.getElementById('dampSlider');
+    const pickSlider = document.getElementById('pickSlider');
+    const brightSlider = document.getElementById('brightSlider');
+    const dampVal = document.getElementById('dampVal');
+    const pickVal = document.getElementById('pickVal');
+    const brightVal = document.getElementById('brightVal');
+
+    function updateLabels() {
+      const d = parseFloat(dampSlider.value);
+      const p = parseFloat(pickSlider.value);
+      const b = parseFloat(brightSlider.value);
+      dampVal.textContent = (d < 0.3 ? 'Open Ring' : d < 0.7 ? 'Warm Acoustic' : 'Palm Mute') + ` (${d.toFixed(2)})`;
+      pickVal.textContent = (p < 0.16 ? 'Near Bridge (Twangy)' : p < 0.34 ? 'Near Soundhole' : 'Over Fretboard (Warm)') + ` (${p.toFixed(2)})`;
+      brightVal.textContent = (b < 0.4 ? 'Warm Nylon' : b < 0.75 ? 'Balanced Acoustic' : 'Bright Steel Fender') + ` (${b.toFixed(2)})`;
+    }
+    [dampSlider, pickSlider, brightSlider].forEach(el => el.addEventListener('input', updateLabels));
+    updateLabels();
+
+    function pluckString(freq, delaySec = 0, gainLevel = 0.28) {
+      const ctx = getCtx();
+      const sr = ctx.sampleRate;
+      const damp = parseFloat(dampSlider.value);
+      const pickPos = parseFloat(pickSlider.value);
+      const bright = parseFloat(brightSlider.value);
+
+      const durSec = Math.min(3.4, 0.45 + 2.8 * (1 - damp) * (1 - damp));
+      const totalSamples = Math.floor(sr * durSec);
+      const buffer = ctx.createBuffer(1, totalSamples, sr);
+      const out = buffer.getChannelData(0);
+
+      const period = sr / freq;
+      const N = Math.max(4, Math.floor(period));
+      const ring = new Float32Array(N);
+
+      // Step 1: Excitation burst (plectrum low-passed noise + slight triangle pluck)
+      const plecAlpha = 0.08 + 0.92 * bright * Math.sqrt(bright);
+      let lp = 0;
+      let mean = 0;
+      for (let i = 0; i < N; i++) {
+        const u = i / N;
+        const tri = u < 0.5 ? 4 * u - 1 : 3 - 4 * u;
+        const noise = (Math.random() * 2 - 1);
+        const raw = noise * (0.58 + 0.42 * bright) + tri * (0.42 * (1 - bright));
+        lp = lp + plecAlpha * (raw - lp);
+        ring[i] = lp;
+        mean += lp;
+      }
+      mean /= N;
+      for (let i = 0; i < N; i++) ring[i] -= mean;
+
+      // Pick-position comb notch (simulates bridge vs soundhole pluck)
+      const combDelay = Math.max(1, Math.min(N - 1, Math.round(pickPos * N)));
+      const excited = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        excited[i] = ring[i] - ring[(i - combDelay + N) % N];
+      }
+      let peak = 0.0001;
+      for (let i = 0; i < N; i++) peak = Math.max(peak, Math.abs(excited[i]));
+      for (let i = 0; i < N; i++) ring[i] = (excited[i] / peak) * 0.85;
+
+      // Step 2 & 3: Loop with 3-tap symmetric smoothing + decay
+      const dark = 1 - bright;
+      const s = Math.min(0.46, Math.max(0.015, (0.015 + 0.42 * dark * dark * (0.4 + 0.6 * damp)) * Math.sqrt(200 / freq)));
+      const sHalf = 0.5 * s;
+      const sMid = 1 - s;
+      const t60 = 0.16 + 3.4 * (1 - damp) * (1 - damp);
+      const rho = Math.min(0.9996, Math.max(0.7, Math.exp(-6.907755 / (freq * t60))));
+
+      let idx = 0;
+      for (let n = 0; n < totalSamples; n++) {
+        const prev = ring[(idx - 1 + N) % N];
+        const curr = ring[idx];
+        const next = ring[(idx + 1) % N];
+        const nextVal = rho * (sHalf * (prev + next) + sMid * curr);
+        ring[idx] = nextVal;
+
+        // Soft 1ms attack & 30ms release fade
+        let env = 1;
+        if (n < 48) env = n / 48;
+        else if (n > totalSamples - 1400) env = (totalSamples - n) / 1400;
+        out[n] = nextVal * env * gainLevel;
+
+        idx = (idx + 1) % N;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+      src.start(ctx.currentTime + delaySec);
+    }
+
+    document.querySelectorAll('.play-btn[data-freq]').forEach(btn => {
+      btn.addEventListener('click', () => pluckString(parseFloat(btn.dataset.freq), 0, 0.35));
+    });
+
+    const chordFreqs = {
+      G:  [98.00, 123.47, 146.83, 196.00, 246.94, 392.00],
+      C:  [130.81, 164.81, 196.00, 261.63, 329.63],
+      D:  [146.83, 220.00, 293.66, 369.99],
+      Em: [82.41, 123.47, 164.81, 196.00, 246.94, 329.63],
+      A:  [110.00, 164.81, 220.00, 277.18, 329.63],
+    };
+
+    document.querySelectorAll('.play-btn[data-chord]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const freqs = chordFreqs[btn.dataset.chord];
+        freqs.forEach((f, i) => pluckString(f, i * 0.026, 0.20));
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+namespace fretcoach.music
+
+priv fn must_parse(s: str) -> Chord {
+    let .Some(c) = parse_chord(s) else {
+        assert false
+        return Chord.new(.C, .Major)
+    }
+    c
+}
+
+test "parse_chord handles sharps, flats, minor, and extensions" {
+    assert must_parse("G").label() == "G"
+    assert must_parse("Em").label() == "Em"
+    assert must_parse("F#m").label() == "F#m"
+    assert must_parse("Db").label() == "C#"
+    assert must_parse("Cmaj7").label() == "C"
+    assert must_parse("Am7").label() == "Am"
+    assert must_parse("G/B").label() == "G"
+    assert parse_chord("").is_none()
+}
+
+test "Let It Be (C G Am F) arranges to Capo 5 G shapes (G D Em C)" {
+    let song = [must_parse("C"), must_parse("G"), must_parse("Am"), must_parse("F")]
+    let arr = arrange_month1(song, 7)
+    assert arr.unplayable_count == 0
+    assert arr.substitution_count == 0
+    assert arr.capo == 5
+    assert arr.chords[0].shape.label() == "G"
+    assert arr.chords[1].shape.label() == "D"
+    assert arr.chords[2].shape.label() == "Em"
+    assert arr.chords[3].shape.label() == "C"
+}
+
+test "Stand By Me (A F#m D E) arranges to Capo 2 G shapes (G Em C D)" {
+    let song = [must_parse("A"), must_parse("F#m"), must_parse("D"), must_parse("E")]
+    let arr = arrange_month1(song, 7)
+    assert arr.unplayable_count == 0
+    assert arr.capo == 2
+    assert arr.chords[0].shape.label() == "G"
+    assert arr.chords[1].shape.label() == "Em"
+    assert arr.chords[2].shape.label() == "C"
+    assert arr.chords[3].shape.label() == "D"
+}
+
+test "Three Little Birds (A D E) stays open at Capo 0" {
+    let song = [must_parse("A"), must_parse("D"), must_parse("E")]
+    let arr = arrange_month1(song, 7)
+    assert arr.unplayable_count == 0
+    assert arr.capo == 0
+    assert arr.chords[0].shape.label() == "A"
+    assert arr.chords[1].shape.label() == "D"
+    assert arr.chords[2].shape.label() == "E"
+}
+
+test "F minor progression (Fm Db Ab Eb) arranges cleanly to Capo 1 (Em C G D)" {
+    let song = [must_parse("Fm"), must_parse("Db"), must_parse("Ab"), must_parse("Eb")]
+    let arr = arrange_month1(song, 5)
+    assert arr.unplayable_count == 0
+    assert arr.capo == 1
+    assert arr.chords[0].shape.label() == "Em"
+    assert arr.chords[1].shape.label() == "C"
+    assert arr.chords[2].shape.label() == "G"
+    assert arr.chords[3].shape.label() == "D"
+}
+
+test "property: every un-substituted chord satisfies shape + capo == sounding" (seed: u64, mut random: std.Tape) {
+    let key_semi = random.pick(12).to_u8()
+    let key = PitchClass.from_semitone(key_semi)
+    // Generate a classic 1-5-6m-4 progression in a random major key.
+    let prog = [
+        Chord.new(key, .Major),
+        Chord.new(key.transpose(7), .Major),
+        Chord.new(key.transpose(9), .Minor),
+        Chord.new(key.transpose(5), .Major),
+    ]
+    let arr = arrange_month1(prog, 11)
+    assert arr.unplayable_count == 0
+    assert arr.substitution_count == 0
+    for item in arr.chords {
+        assert is_month1_shape(item.shape)
+        assert item.shape.transpose(arr.capo) == item.sounding
+    }
+}
+
+test "month1_grips has all 8 open chords and valid capo frequencies" {
+    let grips = month1_grips()
+    assert grips.len() == 8
+    // Capo 12 doubles frequency (one octave up).
+    let low_e_oct = capo_string_hz(0, 12)
+    assert low_e_oct > 164.8 && low_e_oct < 164.85
+}

@@ -1,0 +1,14 @@
+Package {
+    name: "fretcoach_mac_av"
+    caps: []
+    test_caps: []
+    ffi: Ffi {
+        symbols: ["mac_av_*"]
+        macos: Link {
+            c_sources: ["mac/mac_av.m"]
+            include_dirs: ["mac"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["Foundation", "AVFoundation", "CoreMedia", "CoreVideo", "AudioToolbox", "CoreAudio"]
+        }
+    }
+}

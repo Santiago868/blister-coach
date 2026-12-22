@@ -1,0 +1,219 @@
+namespace fretcoach.dsp
+
+/// One strum/pick onset fired by [[OnsetDetector]].
+@derive(Copy, Show)
+pub struct OnsetEvent {
+    /// Frame-center timestamp of the onset in samples since the detector started.
+    pub sample_index: u64
+    /// Normalized half-wave-rectified log-magnitude spectral flux of the firing frame.
+    pub flux: f32
+    /// Window RMS energy of the firing frame.
+    pub rms: f32
+}
+
+/// Beat-grid timing classification for one strum onset.
+@derive(Copy, Eq, Show)
+pub enum TimingVerdict {
+    OnBeat
+    Early
+    Late
+}
+
+/// Result of [[score_beat_timing]]: signed timing error (`onset_ms - beat_grid_ms`) and verdict.
+@derive(Copy, Show)
+pub struct TimingResult {
+    pub verdict: TimingVerdict
+    /// Exact signed error in milliseconds: negative = early, positive = late.
+    pub error_ms: f64
+    pub abs_error_ms: f64
+}
+
+/// Maximum absolute timing error still counted as `OnBeat` (±45 ms).
+pub const ON_BEAT_TOLERANCE_MS: f64 = 45.0
+
+/// Analysis window length (Hann-windowed, radix-2 FFT) in samples.
+pub const ONSET_FFT_SIZE: u64 = 1024
+/// Hop between successive spectral-flux frames (~5.3 ms at 48 kHz).
+pub const ONSET_HOP_SIZE: u64 = 256
+/// Refractory cooldown after a fired strum (~100 ms at 48 kHz) so one strum fires once.
+pub const ONSET_REFRACTORY_MS: f64 = 100.0
+
+/// Real-time strum onset detector: 1024-sample Hann-windowed FFT + half-wave-rectified
+/// log-magnitude spectral flux + RMS energy jump, an adaptive running-average threshold and a
+/// refractory cooldown so a single strum fires exactly once.
+pub struct OnsetDetector {
+    pub sample_rate: u32
+    pub hop_size: u64
+    /// Flux must exceed `flux_floor + flux_avg * flux_threshold_mult`.
+    pub flux_threshold_mult: f32
+    pub flux_floor: f32
+    /// Minimum window RMS required to fire (rejects room noise and silence).
+    pub min_rms: f32
+    /// Minimum positive RMS step (absolute amplitude) for the energy-jump gate.
+    pub rms_jump_floor: f32
+    /// Cooldown in samples (~100 ms at 48 kHz).
+    pub refractory_samples: u64
+    /// Exponential moving-average rate of the adaptive flux baseline.
+    pub flux_avg_alpha: f32
+
+    priv window_size: u64
+    priv window: Vec<f32>
+    priv re: Vec<f32>
+    priv im: Vec<f32>
+    priv prev_mag: Vec<f32>
+    priv ring: Vec<f32>
+    priv ring_pos: u64
+    priv samples_seen: u64
+    priv samples_since_hop: u64
+    priv flux_avg: f32
+    priv rms_prev: f32
+    priv has_fired: bool
+    priv last_onset_sample: u64
+}
+
+/// Creates a 48 kHz-ready detector. `sample_rate == 0` means 48000.
+pub fn OnsetDetector.new(sample_rate: u32) -> OnsetDetector {
+    let sr = if sample_rate == 0u32 { 48000u32 } else { sample_rate }
+    let n = ONSET_FFT_SIZE
+    let refractory = (sr.to_f64() * ONSET_REFRACTORY_MS / 1000.0 + 0.5).to_u64()
+    OnsetDetector {
+        sample_rate: sr
+        hop_size: ONSET_HOP_SIZE
+        flux_threshold_mult: 2.2
+        flux_floor: 0.004
+        min_rms: 0.012
+        rms_jump_floor: 0.002
+        refractory_samples: refractory
+        flux_avg_alpha: 0.08
+        window_size: n
+        window: audio.hann_window(n)
+        re: Vec.filled(n, 0.0)
+        im: Vec.filled(n, 0.0)
+        prev_mag: Vec.filled(n / 2 + 1, 0.0)
+        ring: Vec.filled(n, 0.0)
+        ring_pos: 0
+        samples_seen: 0
+        samples_since_hop: 0
+        flux_avg: 0.0
+        rms_prev: 0.0
+        has_fired: false
+        last_onset_sample: 0
+    }
+}
+
+/// Clears all buffered audio, spectral history and threshold state.
+pub fn OnsetDetector.reset(mut d: OnsetDetector) {
+    let n = d.window_size
+    for i in 0..n { d.ring[i] = 0.0 }
+    for i in 0..(n / 2 + 1) { d.prev_mag[i] = 0.0 }
+    d.ring_pos = 0
+    d.samples_seen = 0
+    d.samples_since_hop = 0
+    d.flux_avg = 0.0
+    d.rms_prev = 0.0
+    d.has_fired = false
+    d.last_onset_sample = 0
+}
+
+/// Frame timestamp in samples for the analyzed audio window.
+pub fn OnsetDetector.current_sample_index(d: OnsetDetector) -> u64 {
+    d.samples_seen
+}
+
+/// Analyzes one full Hann-windowed frame from the ring buffer and updates threshold state.
+priv fn analyze_frame(mut d: OnsetDetector) -> Option<OnsetEvent> {
+    let n = d.window_size
+    let half = n / 2
+    let pos = d.ring_pos
+    let sum_sq: f64 = 0.0
+    for i in 0..n {
+        let s = d.ring[(pos + i) % n]
+        sum_sq += s.to_f64() * s.to_f64()
+        d.re[i] = s * d.window[i]
+        d.im[i] = 0.0
+    }
+    let rms = std.f64.sqrt(sum_sq / n.to_f64()).to_f32()
+
+    audio.fft_radix2_inplace(mut d.re, mut d.im, n)
+
+    // Half-wave-rectified log-magnitude spectral flux over bins 1..=N/2.
+    let flux_sum: f64 = 0.0
+    for k in 1..(half + 1) {
+        let mag = std.f64.sqrt(d.re[k].to_f64() * d.re[k].to_f64() + d.im[k].to_f64() * d.im[k].to_f64()).to_f32()
+        let old = d.prev_mag[k]
+        let delta = std.f32.ln(1.0 + mag) - std.f32.ln(1.0 + old)
+        if delta > 0.0 { flux_sum += delta.to_f64() }
+        d.prev_mag[k] = mag
+    }
+    let flux = (flux_sum / half.to_f64()).to_f32()
+
+    let threshold = d.flux_floor + d.flux_avg * d.flux_threshold_mult
+    let cooldown_ok = !d.has_fired || (d.samples_seen - d.last_onset_sample) >= d.refractory_samples
+    let rms_jump = rms - d.rms_prev
+    let energy_ok = rms >= d.min_rms && (rms_jump >= d.rms_jump_floor || rms >= d.rms_prev * 1.25)
+
+    let fired = flux > threshold && energy_ok && cooldown_ok
+
+    // Adaptive running average: slow during a firing frame so the onset itself does not inflate
+    // the baseline and mask the next strum.
+    let alpha = if fired { d.flux_avg_alpha * 0.1 } else { d.flux_avg_alpha }
+    d.flux_avg = d.flux_avg + alpha * (flux - d.flux_avg)
+    d.rms_prev = rms
+
+    if fired {
+        d.has_fired = true
+        let center = if d.samples_seen > half { d.samples_seen - half } else { 0 }
+        d.last_onset_sample = d.samples_seen
+        return .Some(OnsetEvent { sample_index: center, flux, rms })
+    }
+    .None
+}
+
+/// Pushes a block of mono samples through the detector and returns any onsets fired while
+/// consuming it. A single strum fires at most once thanks to the refractory cooldown.
+pub fn OnsetDetector.push(mut d: OnsetDetector, samples: [f32]) -> Vec<OnsetEvent> {
+    let events: Vec<OnsetEvent> = []
+    let n = d.window_size
+    let hop = d.hop_size
+    for i in 0..samples.len() {
+        let s = samples[i]
+        d.ring[d.ring_pos] = s
+        d.ring_pos = (d.ring_pos + 1) % n
+        d.samples_seen += 1
+        d.samples_since_hop += 1
+        if d.samples_since_hop >= hop {
+            d.samples_since_hop = 0
+            if analyze_frame(mut d) is .Some(ev) {
+                events.push(ev)
+            }
+        }
+    }
+    events
+}
+
+/// Offline convenience wrapper: runs a fresh detector over a whole recording.
+pub fn detect_onsets(samples: [f32], sample_rate: u32) -> Vec<OnsetEvent> {
+    let det = OnsetDetector.new(sample_rate)
+    det.push(samples)
+}
+
+/// Converts a sample position to milliseconds at `sample_rate`.
+pub fn samples_to_ms(samples: u64, sample_rate: u32) -> f64 {
+    let sr = if sample_rate == 0u32 { 48000u32 } else { sample_rate }
+    samples.to_f64() * 1000.0 / sr.to_f64()
+}
+
+/// Classifies a strum onset time against the beat grid: `OnBeat` within ±45 ms, otherwise
+/// `Early` (onset before the grid) or `Late`. `error_ms` is the exact signed error.
+pub fn score_beat_timing(onset_ms: f64, beat_grid_ms: f64) -> TimingResult {
+    let error_ms = onset_ms - beat_grid_ms
+    let abs_error_ms = error_ms.abs()
+    let verdict = if abs_error_ms <= ON_BEAT_TOLERANCE_MS {
+        TimingVerdict.OnBeat
+    } else if error_ms < 0.0 {
+        TimingVerdict.Early
+    } else {
+        TimingVerdict.Late
+    }
+    TimingResult { verdict, error_ms, abs_error_ms }
+}

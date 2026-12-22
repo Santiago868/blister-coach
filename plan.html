@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FretCoach (Pure Blood) — Master Plan, Shim Notes &amp; Month 1 Course</title>
+  <style>
+    :root {
+      --bg: #faf8f4;
+      --surface: #ffffff;
+      --surface-alt: #f3efe7;
+      --border: #e5dfd3;
+      --border-strong: #d4cab8;
+      --text: #1f1b16;
+      --text-muted: #5c5346;
+      --accent: #b91c1c;
+      --accent-soft: #fef2f2;
+      --accent-dark: #991b1b;
+      --amber: #c2591a;
+      --amber-soft: #fdf0e6;
+      --green: #15803d;
+      --green-soft: #ecfdf5;
+      --blue: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --shadow: 0 1px 3px rgba(31, 27, 22, 0.06), 0 4px 14px rgba(31, 27, 22, 0.04);
+      --radius: 14px;
+      --radius-sm: 9px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    [data-theme="dark"] {
+      --bg: #141210;
+      --surface: #1e1b18;
+      --surface-alt: #27231f;
+      --border: #332d27;
+      --border-strong: #473f36;
+      --text: #f3eee8;
+      --text-muted: #aba092;
+      --accent: #ef4444;
+      --accent-soft: rgba(239, 68, 68, 0.14);
+      --accent-dark: #fca5a5;
+      --amber: #fb923c;
+      --amber-soft: rgba(251, 146, 60, 0.14);
+      --green: #4ade80;
+      --green-soft: rgba(74, 222, 128, 0.12);
+      --blue: #60a5fa;
+      --blue-soft: rgba(96, 165, 250, 0.13);
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text);
+      line-height: 1.62; -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner { max-width: 1120px; margin: 0 auto; padding: 14px 24px 0; }
+    .brand-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo-badge {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: linear-gradient(135deg, #dc2626, #881337);
+      color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 18px;
+      box-shadow: 0 3px 10px rgba(185, 28, 28, 0.3); flex-shrink: 0;
+    }
+    .brand h1 { font-size: 18px; margin: 0; letter-spacing: -0.02em; line-height: 1.2; }
+    .brand p { font-size: 12.5px; margin: 2px 0 0; color: var(--text-muted); }
+
+    .header-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-muted);
+    }
+    .pill.blood {
+      background: var(--accent-soft);
+      border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+      color: var(--accent-dark);
+    }
+    .theme-btn {
+      cursor: pointer; border: 1px solid var(--border); background: var(--surface);
+      color: var(--text); padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .theme-btn:hover { background: var(--surface-alt); border-color: var(--border-strong); }
+
+    .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab-btn {
+      appearance: none; border: none; background: transparent; color: var(--text-muted);
+      font-family: var(--sans); font-size: 13.5px; font-weight: 600; padding: 10px 13px 12px;
+      cursor: pointer; border-bottom: 2.5px solid transparent; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 72px; }
+    .tab-panel { display: none; animation: fadeIn 0.2s ease; }
+    .tab-panel.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .section-hero { margin-bottom: 22px; }
+    .section-hero h2 { font-size: 26px; letter-spacing: -0.025em; margin: 0 0 8px; }
+    .section-hero p { margin: 0; font-size: 15.5px; color: var(--text-muted); max-width: 800px; }
+
+    .grid { display: grid; gap: 16px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow);
+    }
+    .card-soft {
+      background: var(--surface-alt); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px 18px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 16.5px; letter-spacing: -0.015em; }
+    .card h4 { margin: 0 0 6px; font-size: 14.5px; }
+    .card p { margin: 0 0 10px; font-size: 14.2px; color: var(--text-muted); }
+    .card p:last-child { margin-bottom: 0; }
+    .card ul { margin: 8px 0 0; padding-left: 18px; font-size: 14px; color: var(--text-muted); }
+    .card li { margin-bottom: 6px; }
+    .card li strong { color: var(--text); }
+
+    .spacer { height: 20px; }
+
+    .callout {
+      border-radius: var(--radius); padding: 16px 20px; border: 1px solid var(--border);
+      display: flex; gap: 14px; align-items: flex-start;
+    }
+    .callout.green { background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 28%, transparent); }
+    .callout.amber { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 30%, transparent); }
+    .callout.blue  { background: var(--blue-soft);  border-color: color-mix(in srgb, var(--blue) 28%, transparent); }
+    .callout.blood { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+    .callout-icon { font-size: 20px; line-height: 1.2; flex-shrink: 0; }
+    .callout-body h4 { margin: 0 0 4px; font-size: 14.8px; color: var(--text); }
+    .callout-body p { margin: 0; font-size: 13.8px; color: var(--text-muted); }
+
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 6px;
+      font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+    }
+    .badge.green { background: var(--green-soft); color: var(--green); }
+    .badge.amber { background: var(--amber-soft); color: var(--amber); }
+    .badge.blood { background: var(--accent-soft); color: var(--accent-dark); }
+    .badge.blue  { background: var(--blue-soft);  color: var(--blue); }
+
+    .table-wrap {
+      overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius);
+      background: var(--surface); box-shadow: var(--shadow);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.8px; }
+    th, td { text-align: left; padding: 12px 15px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th {
+      background: var(--surface-alt); font-weight: 700; font-size: 12px;
+      text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted);
+    }
+    tr:last-child td { border-bottom: none; }
+    td strong { color: var(--text); }
+
+    code {
+      font-family: var(--mono); font-size: 12.5px; background: var(--surface-alt);
+      border: 1px solid var(--border); padding: 1px 5px; border-radius: 5px; color: var(--text);
+    }
+
+    details {
+      background: var(--surface-alt); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 12px 16px; margin-top: 14px;
+    }
+    summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--accent-dark); user-select: none; }
+    details[open] summary { margin-bottom: 8px; }
+    details p, details li { font-size: 13.4px; color: var(--text-muted); }
+
+    .session-bar {
+      display: flex; border-radius: 12px; overflow: hidden; height: 44px;
+      border: 1px solid var(--border); margin: 16px 0; font-weight: 700; font-size: 12.5px; color: #fff;
+    }
+    .seg { display: flex; align-items: center; justify-content: center; padding: 0 8px; white-space: nowrap; overflow: hidden; }
+
+    .subtabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    .subtab-btn {
+      cursor: pointer; padding: 8px 14px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+      font-weight: 600; font-size: 13.5px;
+    }
+    .subtab-btn:hover { border-color: var(--border-strong); color: var(--text); }
+    .subtab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .week-panel { display: none; }
+    .week-panel.active { display: block; animation: fadeIn 0.18s ease; }
+
+    .chord-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 12px; }
+    .chord-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 10px 10px; text-align: center; box-shadow: var(--shadow);
+    }
+    .chord-name { font-size: 17px; font-weight: 800; margin-bottom: 2px; }
+    .chord-meta { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+
+    .capo-box { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .capo-btn {
+      cursor: pointer; padding: 9px 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      font-weight: 600; font-size: 13px; text-align: left;
+    }
+    .capo-btn:hover { border-color: var(--accent); }
+    .capo-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); }
+
+    .diagram-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); overflow-x: auto;
+    }
+
+    .phase-card {
+      position: relative; padding-left: 20px; border-left: 3px solid var(--accent); margin-bottom: 18px;
+    }
+    .phase-card:last-child { margin-bottom: 0; }
+
+    .stat-num { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: var(--accent); line-height: 1.1; }
+    .stat-label { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-row">
+        <div class="brand">
+          <div class="logo-badge">🎸</div>
+          <div>
+            <h1>FretCoach — Pure Blood Master Plan</h1>
+            <p>100% Native Blood (v0.0.19) + Documented macOS Hardware Shim · Acoustic-Electric Fender + M4 Max</p>
+          </div>
+        </div>
+        <div class="header-meta">
+          <span class="pill blood">100% Pure Blood</span>
+          <span class="pill">Acoustic-Electric Fender</span>
+          <span class="pill">Shareable Shim Notes</span>
+          <button class="theme-btn" id="themeToggle" type="button">🌙 Dark</button>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Master plan sections">
+        <button class="tab-btn active" role="tab" data-tab="overview">1. Overview</button>
+        <button class="tab-btn" role="tab" data-tab="bloodstack">2. Pure Blood Architecture</button>
+        <button class="tab-btn" role="tab" data-tab="shim">3. macOS Shim &amp; Field Notes</button>
+        <button class="tab-btn" role="tab" data-tab="sensing">4. Webcam, Fender &amp; LM Studio</button>
+        <button class="tab-btn" role="tab" data-tab="session">5. 30-Min Daily Loop</button>
+        <button class="tab-btn" role="tab" data-tab="course">6. Month 1 Course (28 Days)</button>
+        <button class="tab-btn" role="tab" data-tab="roadmap">7. Build Roadmap</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- ==================== TAB 1: OVERVIEW ==================== -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="section-hero">
+        <h2>A 100% Pure-Blood macOS Guitar Tutor — Built to Play AND Share Back</h2>
+        <p>
+          We locked in <strong>Path B: Full Native Blood</strong>. FretCoach will be a 100% local macOS desktop app written in <strong>Blood</strong> that watches your hands via webcam, listens to your <strong>acoustic-electric Fender</strong>, teaches you fundamentals in 30-minute daily sessions, and gets you playing <strong>a real song of your choice</strong> every day — while we document our thin macOS media shim as a shareable field report for the Blood community.
+        </p>
+      </div>
+
+      <div class="grid grid-4">
+        <div class="card">
+          <div class="stat-num">Pure Blood</div>
+          <div class="stat-label">Single language, 0.2s incremental checks, built-in Metal UI &amp; studio DSP</div>
+        </div>
+        <div class="card">
+          <div class="stat-num">30 min/day</div>
+          <div class="stat-label">Tune → Theory → Drills → Your Song → Recap (+ 15m fingertip-saver mode)</div>
+        </div>
+        <div class="card">
+          <div class="stat-num">8 Chords</div>
+          <div class="stat-label">A, D, E, Em, Am, C, G, Dm + Nashville Number Capo Arranger</div>
+        </div>
+        <div class="card">
+          <div class="stat-num">Open Notes</div>
+          <div class="stat-label">Reusable macOS webcam/CoreAudio/ONNX shim + honest Blood field notes</div>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Locked-In Decisions</h3>
+          <ul>
+            <li><strong>Language &amp; UI:</strong> 100% Blood (<code>v0.0.19</code>) using Blood's native GPU <code>pkg/ui</code> + <code>ui.kit</code> + <code>pkg/audio</code> + <code>pkg/bsqlite</code> + <code>pkg/http</code>.</li>
+            <li><strong>Your Guitar:</strong> Acoustic-electric Fender — starts acoustically with your Mac mic, and upgrades effortlessly to a clean direct signal whenever you plug the 1/4" jack into a USB audio interface.</li>
+            <li><strong>Hardware Shim + Field Notes:</strong> A tiny, isolated macOS Objective-C/C shim (<code>pkg/mac_av</code>) supplies live webcam frames, live CoreAudio mic/speaker streams, and ONNX Runtime — and we log every single Blood FFI pattern, trap, and wish-list gap to share out.</li>
+            <li><strong>Local AI (Optional):</strong> Your local <strong>LM Studio</strong> (<code>Qwen3.5-9B</code> / <code>4B</code> MLX on M4 Max) acts as a triggered "Check My Form" photo reviewer and plain-English theory coach — never the live pitch grader.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Open-Source Guitar Foundation</h3>
+          <ul>
+            <li><strong>Pedagogy &amp; Books:</strong> Built on openly licensed <strong>Wikibooks Guitar</strong> &amp; <strong>Open Music Theory v2</strong> (CC BY-SA 4.0) with a song-first progression so you play real music from Day 1.</li>
+            <li><strong>Chord Shapes:</strong> Embedded MIT guitar chord library + Blood's property-tested <strong>Capo Arranger</strong> (mathematically verified so <code>shape + capo == sounding chord</code> for every key).</li>
+            <li><strong>Any Song Locally:</strong> Open <strong>ChordPro (<code>.cho</code>)</strong> or plain copy-pasted chord sheets — zero subscriptions, zero cloud uploads.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: PURE BLOOD ARCHITECTURE ==================== -->
+    <section id="tab-bloodstack" class="tab-panel">
+      <div class="section-hero">
+        <h2>How the Whole App Fits Together in Pure Blood</h2>
+        <p>
+          Blood's built-in packages already cover ~85% of FretCoach natively. Everything real-time or hardware-dependent sits behind clean Blood <code>service</code> plugs so we can test entire lessons in milliseconds with zero hardware attached.
+        </p>
+      </div>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 920 220" width="100%" style="max-width:920px; display:block; margin:0 auto;">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+            </marker>
+          </defs>
+
+          <!-- Shim -->
+          <rect x="10" y="16" width="210" height="186" rx="12" fill="var(--amber-soft)" stroke="var(--amber)" stroke-width="1.6"/>
+          <text x="115" y="42" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="800">pkg/mac_av (Thin Shim)</text>
+          <text x="115" y="66" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">• AVFoundation Webcam</text>
+          <text x="115" y="86" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">• CoreAudio Mic / Fender In</text>
+          <text x="115" y="106" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">• CoreAudio Speaker Out</text>
+          <text x="115" y="126" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">• ONNX Runtime C API</text>
+          <rect x="26" y="144" width="178" height="44" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="115" y="163" text-anchor="middle" fill="var(--green)" font-size="11" font-weight="700">Swapped in Tests!</text>
+          <text x="115" y="179" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">SyntheticA2 · MockCam</text>
+
+          <line x1="220" y1="109" x2="258" y2="109" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr)"/>
+
+          <!-- Core -->
+          <rect x="264" y="16" width="386" height="186" rx="12" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.8"/>
+          <text x="457" y="42" text-anchor="middle" fill="var(--accent-dark)" font-size="13.5" font-weight="800">Pure Blood Brain (0.2s incremental tests)</text>
+
+          <rect x="280" y="58" width="170" height="58" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="365" y="81" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">pkg/music</text>
+          <text x="365" y="99" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">Chords · Capo · ChordPro</text>
+
+          <rect x="464" y="58" width="170" height="58" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="549" y="81" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">pkg/audio (Built-In!)</text>
+          <text x="549" y="99" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">YIN · FFT · PluckVoice · Stretch</text>
+
+          <rect x="280" y="128" width="170" height="58" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="365" y="151" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Session &amp; Spaced Queue</text>
+          <text x="365" y="169" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">28-Day Plan · Wait/Tempo</text>
+
+          <rect x="464" y="128" width="170" height="58" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="549" y="151" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Storage &amp; LM Studio</text>
+          <text x="549" y="169" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">bsqlite · http · image JPEG</text>
+
+          <line x1="650" y1="109" x2="688" y2="109" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr)"/>
+
+          <!-- UI -->
+          <rect x="694" y="16" width="216" height="186" rx="12" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.5"/>
+          <text x="802" y="42" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="800">Blood pkg/ui (Metal)</text>
+          <text x="802" y="70" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">• Live webcam via replace_image</text>
+          <text x="802" y="92" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">• Fretboard &amp; dots via v.canvas</text>
+          <text x="802" y="114" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">• Tuner, buttons &amp; bars via ui.kit</text>
+          <text x="802" y="136" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">• Smooth springs via pkg/motion</text>
+          <text x="802" y="176" text-anchor="middle" fill="var(--green)" font-size="11.5" font-weight="700">✓ Headless ui.FakeShell tests</text>
+        </svg>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="grid grid-3">
+        <div class="card">
+          <h3>Workspace Packages</h3>
+          <ul>
+            <li><strong><code>pkg/music</code></strong> — 8 open chords, Nashville Numbers, Capo Arranger, ChordPro parser, 28-day curriculum.</li>
+            <li><strong><code>pkg/mac_av</code></strong> — Reusable macOS live webcam, CoreAudio, and ONNX shim wrapped in Blood services.</li>
+            <li><strong><code>pkg/app</code></strong> — Native Metal <code>pkg/ui</code> app combining live tuner, Karplus-Strong synth, drills, and Song Lab.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Built-In Blood Packages Used</h3>
+          <ul>
+            <li><strong><code>audio</code></strong> — <code>YinDetector</code> tuner, <code>PluckVoice</code> guitar synth, FFT, <code>phase_vocoder_stretch</code>, WAV recorder.</li>
+            <li><strong><code>ui</code> + <code>ui.app</code></strong> — Native Metal window, <code>ui.kit</code> controls, <code>Window.replace_image</code> live video.</li>
+            <li><strong><code>bsqlite</code>, <code>http</code>, <code>image</code></strong> — Local progress DB, LM Studio client, and 512 px hand-crop JPEG encoder.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Why Pure Blood Feels Awesome Here</h3>
+          <ul>
+            <li>One toolchain (<code>blood test</code>, <code>blood check</code>, <code>blood build</code>).</li>
+            <li>Blood's built-in property shrinker already caught a subtle Capo-7 vs. substitution scoring bug automatically!</li>
+            <li>Hardware-free tests verify our live tuner against a synthetic 110 Hz A-string in milliseconds.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: MACOS SHIM & FIELD NOTES ==================== -->
+    <section id="tab-shim" class="tab-panel">
+      <div class="section-hero">
+        <h2>The macOS Shim &amp; Our Shareable Blood Field Notes</h2>
+        <p>
+          A big part of doing this in Pure Blood is keeping a crisp, honest engineering journal (<code>docs/blood-shim-notes.md</code>) of every exact thing we had to build around Blood's current gaps — so we can share both the reusable shim and actionable feedback with the Blood community.
+        </p>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>What the Thin Shim Covers (3 Small Pieces)</h3>
+          <ul>
+            <li><strong>1. Live Audio Input &amp; Output (~150 lines ObjC/C):</strong> Apple's <code>AudioToolbox</code> (<code>AudioQueue</code>) + lock-free ring buffers feeding Blood's <code>pkg/audio</code> tuner &amp; playing Blood's Karplus-Strong <code>PluckVoice</code> out to headphones/speakers.</li>
+            <li><strong>2. Live Webcam Frames (~100 lines ObjC):</strong> Apple's <code>AVFoundation</code> (<code>AVCaptureSession</code>, prefers built-in camera so Continuity Camera doesn't hijack) converting 640×480 frames into a latest-frame RGBA8 mailbox for Blood's <code>Window.replace_image</code>.</li>
+            <li><strong>3. ONNX Runtime C Bridge (Phase 3, ~120 lines C):</strong> Wraps <code>libonnxruntime</code>'s tiny C API to run the 8 MB MediaPipe hand-landmark models and 230 KB Basic Pitch model natively.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>What Our Shareable Field Notes Will Document</h3>
+          <ul>
+            <li><strong>The good surprises:</strong> How Blood compiles <code>.m</code> Objective-C (ARC) files directly via <code>package.blood</code>, and how Blood's <code>[f32]</code> / <code>mut [u8]</code> slices cross C FFI as <code>(ptr, size_t)</code> with <strong>zero <code>std.Unsafe</code> or raw pointers</strong>!</li>
+            <li><strong>Capability &amp; manifest friction:</strong> Exact rules we hit (e.g., workspace deps using FFI require FFI capability declarations in the caller's <code>package.blood</code>, and <code>blood pkg add</code> prompts cleanly for <code>--caps Fs</code>).</li>
+            <li><strong>UI &amp; audio wish list for Blood:</strong> Live mic/speaker driver in <code>pkg/audio</code>, zero-copy <code>IOSurface</code> video frames in <code>pkg/ui</code> (instead of CPU <code>replace_image</code>), and macOS <code>Info.plist</code> camera/mic bundling helper.</li>
+            <li><strong>Real performance numbers on M4 Max:</strong> Measured webcam fps, CPU usage of <code>replace_image</code>, CoreAudio latency, and ONNX hand-tracking ms/frame.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="callout blue">
+        <div class="callout-icon">📝</div>
+        <div class="callout-body">
+          <h4>Already Captured in Our First Quick Probe</h4>
+          <p>
+            Even before building the full app, our quick toolchain check already logged 4 concrete Blood <code>v0.0.19</code> insights for the shareable report:
+            (1) <code>pkg/ui</code> already has <code>Window.replace_image</code> for live frame updates,
+            (2) Blood's <code>audio.YinDetector</code> requires a full <code>span()</code> buffer (<code>window + max_lag</code>) rather than just <code>window</code>,
+            (3) workspace callers wiring a local FFI package's <code>.Live</code> layer must declare FFI authority in their own manifest, and
+            (4) Blood's built-in <code>std.Tape</code> property shrinker caught a Capo-7 scoring tradeoff on run #1!
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: WEBCAM, FENDER & LM STUDIO ==================== -->
+    <section id="tab-sensing" class="tab-panel">
+      <div class="section-hero">
+        <h2>Webcam + Fender Audio Fusion + Optional LM Studio Coach</h2>
+        <p>
+          Same battle-tested sensor strategy, now powered cleanly by Blood's audio engine and local LM Studio HTTP client.
+        </p>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3><span class="badge green">Real-Time Loop</span> Webcam + Audio Together</h3>
+          <ul>
+            <li><strong>Webcam sees HOW:</strong> Tap 4 corners of your Fender's fretboard (nut to 12th fret) once → live target finger dots over frets 1–5 + wrist strumming swing direction.</li>
+            <li><strong>Audio hears WHAT:</strong> Blood's <code>YinDetector</code> handles tuning &amp; String Roll-Call muted-string checks; FFT + lesson-constrained chroma (+ Basic Pitch verification) hears the actual chord &amp; beat timing.</li>
+            <li><strong>Acoustic-Electric Fender perk:</strong> Start immediately with your Mac's built-in mic, or plug in a 1/4" USB audio interface anytime for zero room noise and crisp pickup accuracy.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3><span class="badge blue">On-Demand AI</span> LM Studio (Tested on Your M4 Max)</h3>
+          <ul>
+            <li><strong>Never in the live timing loop:</strong> LM Studio has no audio-input API, and LLMs aren't accurate for live pitch/timing. Blood DSP owns 100% of real-time ears.</li>
+            <li><strong>Triggered "Check My Form" (~0.8–1.5s warm):</strong> Click a button (or get stuck 2–3 times) → Blood's <code>pkg/image</code> crops your fretting hand to a 512 px JPEG and sends a <em>blind</em> prompt to <strong>Qwen3.5-9B / 4B MLX</strong> so it catches flat fingers or wrist posture without hallucinating.</li>
+            <li><strong>Plain-English Coach:</strong> Answers theory questions &amp; writes your 2-min daily wrap-up while Blood code enforces all chord/capo math. Works 100% offline if LM Studio is closed.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: 30-MIN DAILY LOOP ==================== -->
+    <section id="tab-session" class="tab-panel">
+      <div class="section-hero">
+        <h2>Your 30-Minute Daily Practice Formula</h2>
+        <p>
+          Every day follows the same calm 5-block routine — finishing with 10 full minutes playing <strong>a real song of your choice</strong>.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>The 30-Minute Timeline</h3>
+        <div class="session-bar">
+          <div class="seg" style="width:13.3%; background:#5c6b73;">4m Tune</div>
+          <div class="seg" style="width:16.7%; background:#1d4ed8;">5m Theory</div>
+          <div class="seg" style="width:30%; background:#c2591a;">9m Targeted Drills</div>
+          <div class="seg" style="width:33.3%; background:#15803d;">10m Your Song Lab</div>
+          <div class="seg" style="width:6.7%; background:#6b4e71;">2m</div>
+        </div>
+
+        <div class="grid grid-3" style="margin-top:14px;">
+          <div class="card-soft">
+            <h4>1. Tune &amp; Warm-Up (4 min)</h4>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0;">Capo-aware YIN tuner (±5 cents), Karplus-Strong reference strings, 30s posture reset, finger taps.</p>
+          </div>
+          <div class="card-soft">
+            <h4>2. Theory + Chord Perfect (5 min)</h4>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0;">One bite-sized theory concept + <strong>String Roll-Call</strong> (pluck each string one by one to catch buzz/mutes).</p>
+          </div>
+          <div class="card-soft">
+            <h4>3. Targeted Drills (9 min)</h4>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0;">Three 3-minute stations picked from your spaced-review queue: One-Minute Changes, Strumming Gym, Progression Loops.</p>
+          </div>
+          <div class="card-soft">
+            <h4>4. Song Lab — Your Song (10 min)</h4>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0;">Hardest 2–4 bars first (Wait Mode → Tempo Mode loop), then a full no-stop run. Save WAV takes on Days 6, 14, 21 &amp; 28!</p>
+          </div>
+          <div class="card-soft">
+            <h4>5. Recap &amp; Stretch (2 min)</h4>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0;">1 win + 1 focus for tomorrow, hand stretch, save mastery into local <code>bsqlite</code>.</p>
+          </div>
+          <div class="card-soft" style="border-color: color-mix(in srgb, var(--amber) 45%, transparent); background: var(--amber-soft);">
+            <h4>🩹 15-Min Acoustic Fingertip-Saver</h4>
+            <p style="font-size:13.5px; color:var(--text-muted); margin:0;">Steel Fender acoustic strings make fingertips tender in Week 1! One click switches to a 15-min mini-session without losing momentum.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="card">
+        <h3>Try the Month-1 Capo Arranger (Already Property-Tested in Blood!)</h3>
+        <div class="capo-box" style="margin-top:12px;">
+          <button class="capo-btn active" data-song="letitbe">Let It Be (C–G–Am–F)</button>
+          <button class="capo-btn" data-song="standbyme">Stand By Me (A–F#m–D–E)</button>
+          <button class="capo-btn" data-song="threebirds">Three Little Birds (A–D–E)</button>
+          <button class="capo-btn" data-song="fminor">F Minor Pop (Fm–Db–Ab–Eb)</button>
+        </div>
+        <div id="capoOutput" class="card-soft" style="margin-top:14px;"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 6: MONTH 1 COURSE ==================== -->
+    <section id="tab-course" class="tab-panel">
+      <div class="section-hero">
+        <h2>Month 1 Learning Course (4 Weeks · 28 Days)</h2>
+        <p>
+          From holding your acoustic-electric Fender on Day 1 to cleanly switching all <strong>8 open chords</strong>, grooving with the folk strum, mastering capo transposition, and playing your chosen song end-to-end.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Your Month-1 Chord Toolkit (8 Open Chords)</h3>
+        <div class="chord-grid" id="chordGrid" style="margin-top:14px;"></div>
+        <div class="card-soft" style="margin-top:14px; font-size:13.5px; color:var(--text-muted);">
+          <strong style="color:var(--text);">Built-In Anchor Finger Shortcuts:</strong>
+          <code>A ↔ D</code> (index glued on string 3 fret 2) ·
+          <code>E ↔ Em</code> (just lift index!) ·
+          <code>C ↔ Am</code> (index &amp; middle stay glued) ·
+          <code>D ↔ Dm</code> (ring glued on string 2 fret 3).
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="subtabs" role="tablist">
+        <button class="subtab-btn active" data-week="w1">Week 1 · First Sound (A, D, E, Em)</button>
+        <button class="subtab-btn" data-week="w2">Week 2 · Pop Machine (Am, C, G)</button>
+        <button class="subtab-btn" data-week="w3">Week 3 · Folk Strum, Dm &amp; Capo</button>
+        <button class="subtab-btn" data-week="w4">Week 4 · Perform &amp; Graduate</button>
+      </div>
+
+      <div id="week-w1" class="week-panel active">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Day</th><th>Focus</th><th>Theory + Technique (5m)</th><th>Drills (9m)</th><th>Song Lab (10m)</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Day 1</strong></td><td>Setup, Tune &amp; A</td><td>Posture, string names, chord box, A chord</td><td>Chord Perfect A + String Roll-Call (5→1)</td><td>Pick Song A; 4-bar groove on tonic at 50 BPM</td></tr>
+              <tr><td><strong>Day 2</strong></td><td>D + A↔D Anchor</td><td>D shape; index stays glued on 3/2; start string 4</td><td>One-Minute Changes A–D ×3, D roll-call, air-changes</td><td>2-chord preview loop, all-downs at 50–60 BPM</td></tr>
+              <tr><td><strong>Day 3</strong></td><td>E + 1-4-5 in A</td><td>E shape; key/tonic; <code>1-4-5</code> = A–D–E</td><td>OMC D–E &amp; A–E; 8 bars A–D–E–A at 60 BPM</td><td>Preview loop mapped to 1-4-5, 8 bars</td></tr>
+              <tr><td><strong>Day 4</strong></td><td>Em + Major vs Minor</td><td>Em (lift index from E!); major vs minor ear check</td><td>OMC E–Em ×3; A–Em &amp; D–Em</td><td>Add Em into Song A preview; 8 bars</td></tr>
+              <tr><td><strong>Day 5</strong></td><td>Start-String Rule</td><td>6 (E/Em/G), 5 (A/Am/C), 4 (D/Dm)</td><td>Weakest OMC ×3; 16-bar non-stop A–D–E–A</td><td>Full 8–16 bar preview with count-in</td></tr>
+              <tr><td><strong>Day 6</strong></td><td><strong>Song Day 1 🎙️</strong></td><td>Song sections &amp; counting bars</td><td>4-chord roulette + weakest OMC ×2</td><td>Loop 4→8 bars → save <strong>Day 6 WAV take!</strong></td></tr>
+              <tr><td><strong>Day 7</strong></td><td>Review &amp; Rest</td><td>No-diagram recall of A, D, E, Em</td><td>OMC benchmark</td><td>Song A preview + 3 min fun play</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="week-w2" class="week-panel">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Day</th><th>Focus</th><th>Theory + Technique (5m)</th><th>Drills (9m)</th><th>Song Lab (10m)</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Day 8</strong></td><td>Am + A↔Am</td><td>Am shape; only 1 note moves from A (C#→C)</td><td>OMC A–Am ×3; Am roll-call; 8-bar loop</td><td>Open real Song A chart; practice Am bars</td></tr>
+              <tr><td><strong>Day 9</strong></td><td>C + C↔Am Anchor</td><td>C shape ("stretch, don't squeeze", clear high e)</td><td>OMC Am–C ×3 (2 fingers glued!); C–Am loop</td><td>Add C in Song A real chart; 8-bar loop</td></tr>
+              <tr><td><strong>Day 10</strong></td><td>G + Air Changes</td><td>3-finger G; hover shape before landing</td><td>G roll-call; 10× G–C air changes; OMC G–C</td><td>Real G/C/Em bars in Song A; hardest 4 bars</td></tr>
+              <tr><td><strong>Day 11</strong></td><td>3 Iconic Progressions</td><td>Key of G: G–C–D, G–D–Em–C, Em–C–G–D</td><td>3 min each progression at 60 BPM all-downs</td><td>Match Song A progression; loop 8 bars</td></tr>
+              <tr><td><strong>Day 12</strong></td><td>Up-Strum Engine</td><td>Pendulum wrist: down on beats, light up on "&amp;"</td><td>Muted <code>DUDUDUDU</code> → G → G–D–Em–C at 50</td><td>Test down-ups on one 4-bar section</td></tr>
+              <tr><td><strong>Day 13</strong></td><td>Song Integration</td><td>Spot hardest chord change in Song A</td><td>Air changes → Wait Mode → 50→60→70% → OMC</td><td>Play Song A halves + one no-stop run</td></tr>
+              <tr><td><strong>Day 14</strong></td><td><strong>Song Day 2 🎙️</strong></td><td>Recall 7 chords + Key of G numbers</td><td>3 weakest OMCs + 1-5-6-4 clean rounds</td><td>Save <strong>Day 14 take</strong> &amp; compare vs Day 6!</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="week-w3" class="week-panel">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Day</th><th>Focus</th><th>Theory + Technique (5m)</th><th>Drills (9m)</th><th>Song Lab (10m)</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Day 15</strong></td><td>Dm + D↔Dm</td><td>Dm shape; ring glued on string 2 fret 3</td><td>Dm roll-call; OMC D–Dm ×3; Dm–Am loop</td><td>Isolate Dm bars in Song A</td></tr>
+              <tr><td><strong>Day 16</strong></td><td>8-Chord Recall</td><td>Hide diagrams — all 8 from memory</td><td>8-chord roulette + 3 weakest OMCs</td><td>Song A 8-bar loops; flag hardest 2 bars</td></tr>
+              <tr><td><strong>Day 17</strong></td><td>D DU UDU Folk Strum</td><td>The <strong>ghost strum</strong>: hand swings down silently on beat 3!</td><td>3m muted → 3m on G → 3m G–C at 50 BPM</td><td>Test folk strum on Song A opening loop</td></tr>
+              <tr><td><strong>Day 18</strong></td><td>Pattern + Changes</td><td>Lift fingers on final "&amp;" while wrist keeps moving</td><td>G–D–Em–C with D DU UDU at 50→60 BPM</td><td>Song A 8-bar loop with full folk strum</td></tr>
+              <tr><td><strong>Day 19</strong></td><td>NNS + Capo Lab</td><td>Capo = movable nut (G shapes at Capo 0, 2, 5)</td><td>Play 1-5-6-4 at 3 capo frets + capo quiz</td><td>Lock Song A capo/voice key; play 8 bars</td></tr>
+              <tr><td><strong>Day 20</strong></td><td>Adaptation Lab</td><td>Shapes vs. sounding chords</td><td>Hardest 2 bars: Wait Mode → 50→60→70%</td><td>Song A halves + full run with capo</td></tr>
+              <tr><td><strong>Day 21</strong></td><td><strong>Song Day 3 🎙️</strong></td><td>8 chords + capo formula check</td><td>16-bar endurance on G–D–Em–C at 60 BPM</td><td>Full run with capo + folk strum → <strong>Day 21 take!</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="week-w4" class="week-panel">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Day</th><th>Focus</th><th>Theory + Technique (5m)</th><th>Drills (9m)</th><th>Song Lab (10m)</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Day 22</strong></td><td>8-Chord Mastery</td><td>Self-diagnose buzz/mutes without diagrams</td><td>8-chord roulette at 60 + 4 weakest OMCs</td><td>Hardest transition → 2 clean loops → full run</td></tr>
+              <tr><td><strong>Day 23</strong></td><td>Tempo + 3/4 &amp; 6/8</td><td>Feel 3/4 waltz &amp; 6/8 sway exposure</td><td>1-4-5 at 80; 1-5-6-4 &amp; 6-4-1-5 D DU UDU at 60–70</td><td>Full Song A run at 65–75% tempo</td></tr>
+              <tr><td><strong>Day 24</strong></td><td>Song Polish</td><td>Pick strum level L1/L2/L3 so groove never breaks</td><td>Hardest 4 bars ladder (50→60→70%)</td><td>Full no-stop Song A at 70–85%</td></tr>
+              <tr><td><strong>Day 25</strong></td><td>Mock Performance</td><td>Keep strumming through mistakes</td><td>Warm-up + hardest bars + mock recording</td><td>Listen back, pick 1 fix, re-run cleanly</td></tr>
+              <tr><td><strong>Day 26</strong></td><td>Voice Key + Song B</td><td>Capo shift to match your singing voice</td><td>Number-call with capo shift + weakest OMC</td><td>Song A in voice key + preview <strong>Song B!</strong></td></tr>
+              <tr><td><strong>Day 27</strong></td><td>Integration</td><td>10-question theory, chord &amp; capo review</td><td>3 weakest due skills + 16-bar medley</td><td>Full Song A run + fun play</td></tr>
+              <tr><td><strong>Day 28</strong></td><td><strong>Graduation 🎓</strong></td><td>Month 2 preview (F chord, fingerstyle, riffs)</td><td>Final 8-chord roulette + OMC personal bests</td><td><strong>Graduation Take</strong> &amp; compare Days 6→14→21→28!</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 7: BUILD ROADMAP ==================== -->
+    <section id="tab-roadmap" class="tab-panel">
+      <div class="section-hero">
+        <h2>Pure Blood Phased Build Roadmap</h2>
+        <p>
+          Paused right at the start of Phase 0 for your go-ahead! Once you review this plan, here is the clean milestone sequence we'll build and document.
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="phase-card">
+          <span class="badge blood">Phase 0 · Live Proof-of-Concept + First Shim Notes</span>
+          <h3 style="margin-top:6px;">macOS Webcam + CoreAudio Fender Tuner + Karplus-Strong Window</h3>
+          <p>Prove the full Pure Blood macOS stack end-to-end: live AVFoundation webcam rendered inside Blood <code>pkg/ui</code>, live CoreAudio Fender tuner via <code>audio.YinDetector</code>, clickable Karplus-Strong <code>PluckVoice</code> open strings &amp; chords, and our live Capo Arranger — plus our first publishable draft of <code>docs/blood-shim-notes.md</code>.</p>
+        </div>
+
+        <div class="phase-card">
+          <span class="badge blue">Phase 1 · Core Practice App</span>
+          <h3 style="margin-top:6px;">30-Min Daily Session Runner, Chord Diagrams &amp; Progress DB</h3>
+          <p>All 28 Month-1 daily lessons, 30-min timer (+ 15-min fingertip-saver mode), crisp <code>v.canvas</code> chord diagrams, String Roll-Call muted-string check, One-Minute Changes counter, and local <code>pkg/bsqlite</code> progress + spaced-review queue.</p>
+        </div>
+
+        <div class="phase-card">
+          <span class="badge green">Phase 2 · Song Lab</span>
+          <h3 style="margin-top:6px;">"Any Song of Your Choice" + Loops + WAV Takes</h3>
+          <p>ChordPro &amp; plain-text chord importer, Nashville Number + Capo Arranger UI, scrolling chord highway, Wait Mode vs. Tempo Mode, A–B bar looping, Karplus-Strong backing band, and Day 6/14/21/28 WAV take recording &amp; playback.</p>
+        </div>
+
+        <div class="phase-card">
+          <span class="badge amber">Phase 3 · Computer Vision &amp; Chord Fusion</span>
+          <h3 style="margin-top:6px;">ONNX Hand Tracking + 4-Corner Calibration + Strum/Chord Grading</h3>
+          <p>Add the thin ONNX Runtime C shim for 21-point MediaPipe hand landmarks &amp; Basic Pitch, 4-corner nut-to-12th-fret calibration, live target finger dots drawn over your Fender's neck, wrist strum direction, and audio-gated chord verification — documenting every ONNX FFI lesson in our shim notes!</p>
+        </div>
+
+        <div class="phase-card">
+          <span class="badge blue">Phase 4 · LM Studio Local AI &amp; Polish</span>
+          <h3 style="margin-top:6px;">Triggered "Check My Form" VLM + Plain-English Coach</h3>
+          <p>Connect Blood's <code>pkg/http</code> + <code>pkg/image</code> to your local LM Studio (<code>localhost:1234</code>) for blind-observation form snapshots, theory Q&amp;A, messy chord-sheet cleanup, and daily recaps — plus a polished HTML version of our Blood Shim Field Notes ready to share.</p>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="callout amber">
+        <div class="callout-icon">🚦</div>
+        <div class="callout-body">
+          <h4>Paused Here — Ready Whenever You Say Go!</h4>
+          <p>
+            Before we finish wiring Phase 0 and launch the first window, tell me anything you'd like to tweak in this plan — plus (if you want to pick them now):
+            <strong>(1)</strong> starting with Mac mic or a 1/4" USB interface for your Fender?
+            <strong>(2)</strong> any favorite song in mind for Song A?
+            <strong>(3)</strong> right-handed or left-handed?
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Main tabs
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const tabPanels = document.querySelectorAll('.tab-panel');
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.tab;
+        tabBtns.forEach(b => b.classList.toggle('active', b === btn));
+        tabPanels.forEach(p => p.classList.toggle('active', p.id === 'tab-' + id));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+
+    // Month 1 week subtabs
+    const weekBtns = document.querySelectorAll('.subtab-btn');
+    const weekPanels = document.querySelectorAll('.week-panel');
+    weekBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.week;
+        weekBtns.forEach(b => b.classList.toggle('active', b === btn));
+        weekPanels.forEach(p => p.classList.toggle('active', p.id === 'week-' + id));
+      });
+    });
+
+    // Light / Dark theme toggle
+    const themeBtn = document.getElementById('themeToggle');
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+      themeBtn.textContent = '☀️ Light';
+    }
+    themeBtn.addEventListener('click', () => {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      themeBtn.textContent = isDark ? '🌙 Dark' : '☀️ Light';
+    });
+
+    // Interactive Capo Arranger Examples
+    const capoData = {
+      letitbe: {
+        title: 'Let It Be — Original Key: C Major (C – G – Am – F)',
+        problem: 'Original uses an F barre chord — tough in Month 1.',
+        solution: 'Capo Fret 5 · Play G Shapes: G – D – Em – C',
+        numbers: 'Nashville Numbers: 1 – 5 – 6m – 4',
+        note: 'Verified by Blood property test — sounds 100% identical with zero barre chords!'
+      },
+      standbyme: {
+        title: 'Stand By Me — Original Key: A Major (A – F#m – D – E)',
+        problem: 'Original uses an F#m barre chord.',
+        solution: 'Capo Fret 2 · Play G Shapes: G – Em – C – D',
+        numbers: 'Nashville Numbers: 1 – 6m – 4 – 5',
+        note: 'Exact recording key using four comfortable Month-1 open chords.'
+      },
+      threebirds: {
+        title: 'Three Little Birds — Original Key: A Major (A – D – E)',
+        problem: 'Zero barre chords — ready in Week 1!',
+        solution: 'Capo Fret 0 (Open) · Play A Shapes: A – D – E',
+        numbers: 'Nashville Numbers: 1 – 4 – 5',
+        note: 'Uses the A↔D index-finger anchor you learn on Day 2.'
+      },
+      fminor: {
+        title: 'F Minor Pop — Original Key: F Minor (Fm – Db – Ab – Eb)',
+        problem: 'All four original chords are barre chords!',
+        solution: 'Capo Fret 1 · Play Shapes: Em – C – G – D',
+        numbers: 'Relative Major (Ab): 6m – 4 – 1 – 5',
+        note: 'Four barre chords turned into four easy Month-1 open shapes at Capo 1.'
+      }
+    };
+    const capoOut = document.getElementById('capoOutput');
+    function renderCapo(key) {
+      const d = capoData[key];
+      capoOut.innerHTML = `
+        <div style="font-weight:800; font-size:15px; margin-bottom:6px;">${d.title}</div>
+        <div style="font-size:13.5px; color:var(--text-muted); margin-bottom:8px;"><strong>Why adapt?</strong> ${d.problem}</div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <span class="badge green">${d.solution}</span>
+          <span class="badge blue">${d.numbers}</span>
+        </div>
+        <div style="font-size:13.5px; color:var(--text-muted);">${d.note}</div>
+      `;
+    }
+    renderCapo('letitbe');
+    document.querySelectorAll('.capo-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.capo-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderCapo(btn.dataset.song);
+      });
+    });
+
+    // SVG Chord Diagrams
+    const chords = [
+      { name: 'A',  week: 'W1 · Day 1', frets: [-1, 0, 2, 2, 2, 0], fingers: [0, 0, 2, 1, 3, 0] },
+      { name: 'D',  week: 'W1 · Day 2', frets: [-1, -1, 0, 2, 3, 2], fingers: [0, 0, 0, 1, 3, 2] },
+      { name: 'E',  week: 'W1 · Day 3', frets: [0, 2, 2, 1, 0, 0], fingers: [0, 2, 3, 1, 0, 0] },
+      { name: 'Em', week: 'W1 · Day 4', frets: [0, 2, 2, 0, 0, 0], fingers: [0, 2, 3, 0, 0, 0] },
+      { name: 'Am', week: 'W2 · Day 8', frets: [-1, 0, 2, 2, 1, 0], fingers: [0, 0, 2, 3, 1, 0] },
+      { name: 'C',  week: 'W2 · Day 9', frets: [-1, 3, 2, 0, 1, 0], fingers: [0, 3, 2, 0, 1, 0] },
+      { name: 'G',  week: 'W2 · Day 10', frets: [3, 2, 0, 0, 0, 3], fingers: [2, 1, 0, 0, 0, 3] },
+      { name: 'Dm', week: 'W3 · Day 15', frets: [-1, -1, 0, 2, 3, 1], fingers: [0, 0, 0, 2, 3, 1] },
+    ];
+    function chordSvg(c) {
+      const x0 = 16, y0 = 20, sGap = 14, fGap = 18;
+      let lines = `<line x1="${x0}" y1="${y0}" x2="${x0 + sGap*5}" y2="${y0}" stroke="var(--text)" stroke-width="3.2"/>`;
+      for (let f = 1; f <= 4; f++) {
+        const y = y0 + f * fGap;
+        lines += `<line x1="${x0}" y1="${y}" x2="${x0 + sGap*5}" y2="${y}" stroke="var(--border-strong)" stroke-width="1.2"/>`;
+      }
+      for (let s = 0; s < 6; s++) {
+        const x = x0 + s * sGap;
+        lines += `<line x1="${x}" y1="${y0}" x2="${x}" y2="${y0 + fGap*4}" stroke="var(--text-muted)" stroke-width="${s < 3 ? 1.5 : 1.1}"/>`;
+        const fr = c.frets[s];
+        if (fr === -1) lines += `<text x="${x}" y="13" text-anchor="middle" font-size="11" font-weight="700" fill="var(--accent)">×</text>`;
+        else if (fr === 0) lines += `<circle cx="${x}" cy="10" r="3.4" fill="none" stroke="var(--green)" stroke-width="1.5"/>`;
+        else {
+          const cy = y0 + (fr - 0.5) * fGap;
+          lines += `<circle cx="${x}" cy="${cy}" r="6" fill="var(--accent)"/>`;
+          lines += `<text x="${x}" y="${cy + 3.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">${c.fingers[s]}</text>`;
+        }
+      }
+      return `<svg viewBox="0 0 102 98" width="102" height="98">${lines}</svg>`;
+    }
+    document.getElementById('chordGrid').innerHTML = chords.map(c => `
+      <div class="chord-card">
+        <div class="chord-name">${c.name}</div>
+        ${chordSvg(c)}
+        <div class="chord-meta">${c.week}</div>
+      </div>
+    `).join('');
+  </script>
+</body>
+</html>
